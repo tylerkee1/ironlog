@@ -3,6 +3,10 @@
 A mobile-first PWA for a 4-day Upper/Lower hypertrophy split with double progression.
 Plain HTML/CSS/JS with no build step and no dependencies. All data lives in `localStorage` on your phone.
 
+**Live:** https://tylerkee1.github.io/ironlog/
+
+<img src="docs/screenshot.png" width="320" alt="IronLog workout screen">
+
 ## Files
 | Path | What it is |
 |---|---|
