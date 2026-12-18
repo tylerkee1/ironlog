@@ -18,6 +18,53 @@ export function seedState() {
   };
 }
 
+/** One-time fixes to logged data. Each runs once per device and is recorded in appliedPatches. */
+const PATCHES = [
+  // Dec 18 was trained on Friday: file it under Friday's Lower B instead of Lower A.
+  { id: 'dec18-lowerA-to-lowerB', run: (s) => relabelSession(s, '2026-12-18', 'lowerA', 'lowerB') },
+];
+function applyPatches(s) {
+  s.appliedPatches ||= [];
+  for (const p of PATCHES) {
+    if (s.appliedPatches.includes(p.id)) continue;
+    try { p.run(s); } catch (e) { console.warn('patch failed', p.id, e); }
+    s.appliedPatches.push(p.id);
+  }
+  return s;
+}
+
+/**
+ * Move a session to another plan day (same date). Exercises in the new day's plan stay plan exercises;
+ * the rest become "added today" with the sets/reps they had; the new day's other exercises are marked skipped.
+ */
+function relabelSession(s, date, fromId, toId) {
+  const src = s.sessions.find((x) => x.date === date && x.dayId === fromId && x.entries.some((e) => e.sets.some((y) => y.done)));
+  const fromDay = s.routine.find((d) => d.id === fromId), toDay = s.routine.find((d) => d.id === toId);
+  if (!src || !toDay) return;
+  const range = (exId) => {
+    const it = fromDay?.items.find((x) => x.exId === exId) || s.routine.flatMap((d) => d.items).find((x) => x.exId === exId);
+    const r = s.exercises[exId]?.range;
+    return it ? { sets: it.sets, repMin: it.repMin, repMax: it.repMax } : r ? { sets: 3, repMin: r[0], repMax: r[1] } : { sets: 3, repMin: 8, repMax: 12 };
+  };
+  const entries = src.entries.filter((e) => e.sets.some((y) => y.done)).map((e) => {
+    const out = { ...e }; delete out.sub; delete out.added; delete out.plan;
+    if (!toDay.items.some((it) => it.exId === e.exId)) { out.added = true; out.plan = e.plan || range(e.exId); }
+    return out;
+  });
+  let dst = s.sessions.find((x) => x.date === date && x.dayId === toId);
+  if (dst && dst.entries.some((e) => e.sets.some((y) => y.done))) {
+    for (const e of entries) if (!dst.entries.some((x) => x.exId === e.exId && x.sets.some((y) => y.done))) {
+      dst.entries = dst.entries.filter((x) => x.exId !== e.exId); dst.entries.push(e);
+    }
+  } else {
+    s.sessions = s.sessions.filter((x) => x !== dst);
+    dst = { ...src, id: src.id === 'seed-2026-12-18' ? src.id : `${date}-${toId}-moved`, dayId: toId, entries };
+    s.sessions.push(dst);
+  }
+  dst.skipped = toDay.items.map((it) => it.exId).filter((id) => !dst.entries.some((e) => e.exId === id));
+  s.sessions = s.sessions.filter((x) => x !== src || x === dst);
+}
+
 export let state = load();
 
 function load() {
@@ -25,7 +72,7 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) return migrate(JSON.parse(raw));
   } catch (e) { console.warn('load failed', e); }
-  const s = seedState();
+  const s = applyPatches(seedState());
   localStorage.setItem(KEY, JSON.stringify(s));
   return s;
 }
@@ -54,7 +101,7 @@ function migrate(s) {
       s.sessions.push({ ...clone(h), startedAt: null, finishedAt: null });
     }
   }
-  return s;
+  return applyPatches(s);
 }
 
 let saveTimer = null;
@@ -291,5 +338,7 @@ export function sessionItems(s) {
     if (used.has(e) || !ex(e.exId) || (!e.added && !doneSets(e).length)) continue;
     out.push({ entry: e, added: true, item: { exId: e.exId, ...(e.plan || rangeFor(e.exId, { sets: Math.max(1, workingSets(e).length) })) } });
   }
+  // A workout that's already been logged keeps the order it was done in
+  if (sessionHasWork(s) && out.every((r) => doneSets(r.entry).length)) out.sort((a, b) => s.entries.indexOf(a.entry) - s.entries.indexOf(b.entry));
   return out;
 }

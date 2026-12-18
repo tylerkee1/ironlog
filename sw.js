@@ -1,6 +1,6 @@
 // Service worker: network-first (so updates show up right away), cache fallback (so it works offline).
 // Bump VERSION when you deploy changes.
-const VERSION = 'ironlog-v3';
+const VERSION = 'ironlog-v4';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/store.js', './js/data.js', './js/figures.js', './js/charts.js',
