@@ -99,6 +99,14 @@ svg { display: block; }
 .chip { padding: 6px 10px; border-radius: 999px; background: var(--card-2); font-size: 12px; font-weight: 700; color: var(--muted); border: 1px solid transparent; }
 .chip.on { color: var(--accent-2); border-color: rgba(255, 102, 36, .4); background: var(--accent-soft); }
 
+/* swaps & next-time targets */
+.swap-tag { display: inline-block; margin-top: 6px; font-size: 12px; font-weight: 700; color: #6FB0F5; background: rgba(51, 140, 237, .12); padding: 3px 8px; border-radius: 8px; }
+.next-line { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); font-size: 13.5px; text-align: left; }
+.next-line svg { width: 16px; height: 16px; stroke: var(--accent); fill: none; stroke-width: 2.4; flex: none; }
+.next-line b { color: var(--accent-2); }
+.list-row .mini-btn { font-size: 18px; font-weight: 800; color: var(--muted); }
+.list-row.del .t { color: #FF6B61; }
+
 /* set rows */
 .sets-h, .set { display: grid; grid-template-columns: 44px 1fr 1fr 56px; gap: 8px; align-items: center; }
 .sets-h { font-size: 11px; font-weight: 700; color: var(--dim); text-transform: uppercase; letter-spacing: .08em; padding: 8px 0 4px; }

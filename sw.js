@@ -1,5 +1,5 @@
 // Offline-first service worker. Bump VERSION when you deploy changes.
-const VERSION = 'ironlog-v1';
+const VERSION = 'ironlog-v2';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/store.js', './js/data.js', './js/figures.js', './js/charts.js',

@@ -253,6 +253,27 @@ defs['leg-extension'] = {
   fg: (J) => ln([136, 112], add(J.anN, v(J.anN[0] > 160 ? 90 : 0, 5)), 3, C.metal) + circ(add(J.anN, [3, 3]), 6.5, C.accent),
 };
 
+// Seated leg curl
+defs['seated-leg-curl'] = {
+  trail: 'anN', note: 'Thigh pad locked down; curl the heels under the seat.',
+  A: { at: ['hip', 98, 112], t: -98, a: [100, 40], l: [0, -4] },
+  B: { at: ['hip', 98, 112], t: -98, a: [100, 40], l: [0, 108] },
+  bg: () => rect(66, 118, 76, 9) + pad([84, 118], [80, 56], 10) + ln([104, 127], [104, G], 6, C.bench) + circ([136, 112], 4, C.metal),
+  fg: (J, P) => { const pd = add(J.anN, v(P.l[1] + 90, 7)); return rect(110, 98, 30, 7, C.bench, 3) + ln([136, 112], pd, 3, C.metal) + circ(pd, 6.5, C.accent); },
+};
+
+// Ab crunch machine
+{
+  const hip = [96, 116];
+  const mk = (t, h) => { const sh = shoulderOf(hip, t); return { at: ['hip', ...hip], t, h, a: armIK(sh, add(add(sh, v(t, 2)), v(t + 90, 15)), 1), l: [0, 92], ft: 0 }; };
+  defs['ab-crunch-machine'] = {
+    trail: 'sh', note: 'Curl the ribs toward the hips — arms just hold on.',
+    A: mk(-94, 0), B: mk(-42, 30),
+    bg: () => rect(66, 121, 60, 9) + pad([76, 121], [72, 60], 10) + ln([96, 130], [96, G], 6, C.bench) + circ([70, 52], 4, C.metal),
+    fg: (J) => ln([70, 52], J.hN, 3, C.metal) + rect(f(J.hN[0] - 6), f(J.hN[1] - 4), 12, 8, C.accent, 3) + rect(126, 150, 16, 8, C.bench, 3),
+  };
+}
+
 // Calf raise
 defs['calf-raise'] = {
   vb: '0 -24 240 190', trail: 'hip', note: 'Deep stretch at the bottom, pause at the top.',
@@ -396,7 +417,7 @@ export const FIGURE_LABELS = {
   'back-squat': 'Squat', 'rdl': 'Hinge / RDL', 'leg-press': 'Leg press', 'leg-extension': 'Leg extension', 'calf-raise': 'Calf raise',
   'cable-crunch': 'Cable crunch', 'machine-row': 'Machine row', 'pec-fly': 'Fly', 'rear-delt-fly': 'Reverse fly',
   'overhead-triceps-ext': 'Overhead extension', 'incline-db-curl': 'Incline curl', 'hack-squat': 'Hack squat', 'hip-thrust': 'Hip thrust',
-  'bulgarian-split-squat': 'Split squat', 'lying-leg-curl': 'Leg curl', 'hanging-knee-raise': 'Knee raise',
+  'bulgarian-split-squat': 'Split squat', 'lying-leg-curl': 'Leg curl (lying)', 'seated-leg-curl': 'Leg curl (seated)', 'hanging-knee-raise': 'Knee raise', 'ab-crunch-machine': 'Crunch machine',
 };
 export const figureNote = (key) => defs[key]?.note || '';
 

@@ -1,7 +1,7 @@
 import {
   state, save, replaceState, resetState, ymd, addDays, fmtDate, parseYmd, fmtW, e1rm, ex, day, doneSets, workingSets,
   sortedSessions, lastEntry, exerciseHistory, bests, suggestion, restFor, getSession, pruneDrafts, weeklyVolume, weekStart,
-  bwSorted, bwRolling, sessionHasWork,
+  bwSorted, bwRolling, sessionHasWork, sessionItems, rangeFor, prefillSets,
 } from './store.js';
 import { MUSCLES } from './data.js';
 import { mountFigure, figureSVG, FIGURE_KEYS, FIGURE_LABELS, figureNote } from './figures.js';
@@ -42,7 +42,9 @@ const today = () => ymd();
 
 function defaultDayId() {
   const t = today();
-  const started = state.sessions.find((s) => s.date === t && sessionHasWork(s));
+  // reopen the most recently active workout from today (there can be more than one)
+  const last = (s) => Math.max(s.startedAt || 0, ...s.entries.flatMap((e) => e.sets.map((x) => x.ts || 0)));
+  const started = state.sessions.filter((s) => s.date === t && sessionHasWork(s)).sort((a, b) => last(b) - last(a))[0];
   if (started) return started.dayId;
   const wd = parseYmd(t).getDay();
   return state.routine.find((d) => d.weekday === wd)?.id || null;
@@ -217,16 +219,14 @@ function renderToday() {
     body = `<div class="card rest-hero"><div class="big">🛌</div><h2>Rest day</h2><p class="muted" style="margin:0 0 18px">Recovery is where the growth happens. Eat your 3,000 and hit your protein.</p>
       ${next ? `<button class="btn" data-day="${next.d.id}">Train ${esc(next.d.name)} anyway</button><div class="muted small" style="margin-top:12px">Next scheduled: <b style="color:var(--text)">${esc(next.d.name)}</b> · ${WDL[next.d.weekday]}</div>` : ''}</div>`;
   } else {
-    const items = d.items.filter((it) => ex(it.exId));
-    const extra = s.entries.filter((e) => !items.some((it) => it.exId === e.exId) && doneSets(e).length && ex(e.exId));
-    body = summaryCard(s, d) + items.map((it, i) => exCard(s, it, i)).join('') +
-      extra.map((e, i) => exCard(s, { exId: e.exId, sets: workingSets(e).length, repMin: 0, repMax: 0 }, items.length + i)).join('') +
-      `<div class="spacer"></div><button class="btn ${sessionHasWork(s) ? '' : 'secondary'}" id="finish">${s.finishedAt ? 'Workout saved ✓ — view summary' : 'Finish workout'}</button>`;
+    body = summaryCard(s, d) + sessionItems(s).map((row, i) => exCard(s, row, i)).join('') +
+      `<button class="ghost" id="addtoday" style="width:100%;height:52px;margin-bottom:12px">+ Add exercise to today</button>` +
+      `<button class="btn ${sessionHasWork(s) ? '' : 'secondary'}" id="finish">${s.finishedAt ? 'Workout saved ✓ — view summary' : 'Finish workout'}</button>`;
   }
 
   $('#view').innerHTML = `
     <div class="hdr"><div><div class="eyebrow">${WDL[wd]} · ${fmtDate(t)}</div><h1>${d ? esc(d.name) : 'Rest day'}</h1>
-      ${d ? `<div class="sub">${d.items.length} exercises · ${d.items.reduce((a, b) => a + +b.sets, 0)} working sets</div>` : ''}</div></div>
+      ${d ? (() => { const rows = sessionItems(s); const sw = rows.filter((r) => r.sub || r.added).length; return `<div class="sub">${rows.length} exercises · ${rows.reduce((a, r) => a + +r.item.sets, 0)} working sets${sw ? ` · ${sw} changed today` : ''}</div>`; })() : ''}</div></div>
     <div class="days">${chips}</div>${body}`;
   const on = $('.day-chip.on'); on?.scrollIntoView({ inline: 'center', block: 'nearest' });
   keepAwake(!!(s && s.startedAt && !s.finishedAt));
@@ -252,13 +252,13 @@ function summaryCard(s, d) {
     <div class="stat-row grow"><div class="stat"><b>${done}/${total}</b><span>Sets</span></div><div class="stat"><b>${fmtInt(vol)}</b><span>Volume lb</span></div><div class="stat"><b>${s.startedAt ? mins + 'm' : prs}</b><span>${s.startedAt ? 'Time' : 'PRs'}</span></div></div></div>`;
 }
 
-function exCard(s, item, idx) {
+function exCard(s, row, idx) {
+  const { item, entry } = row;
   const e = ex(item.exId);
-  const entry = s.entries.find((x) => x.exId === item.exId) || { sets: [] };
   const last = lastEntry(item.exId, s.id);
-  const sug = item.repMax ? suggestion(item, e, last) : null;
   const work = entry.sets.filter((x) => !x.warmup);
   const complete = work.length > 0 && work.every((x) => x.done);
+  const sug = item.repMax && (last || !complete) ? suggestion(item, e, last) : null;
   const side = sideWord(e);
   let n = 0;
   const rows = entry.sets.map((x, i) => {
@@ -275,11 +275,13 @@ function exCard(s, item, idx) {
   const sugHTML = sug ? `<div class="target ${sug.kind === 'up' ? 'up' : ''}"><div class="t-ico">${sug.kind === 'up' ? I.up : I.target}</div><div class="grow"><b>${esc(sug.headline)}</b><span>${esc(sug.detail)}</span></div>${sug.weight != null && entry.sets.some((x) => !x.done && !x.warmup) ? '<button class="apply" data-act="apply">Apply</button>' : ''}</div>` : '';
   return `<section class="card ex ${complete ? 'complete' : ''}" data-ex="${item.exId}">
     <div class="ex-head"><div class="ex-num">${complete ? '✓' : idx + 1}</div>
-      <div class="grow"><div class="ex-title">${esc(e.name)}</div><div class="ex-meta">${item.repMax ? `${item.sets} × ${item.repMin}–${item.repMax}${e.perSide ? ` per ${side}` : ''}` : 'Extra'} · rest ${fmtClock(restFor(e))}</div></div>
+      <div class="grow"><div class="ex-title">${esc(e.name)}</div><div class="ex-meta">${item.sets} × ${item.repMin}–${item.repMax}${e.perSide ? ` per ${side}` : ''} · rest ${fmtClock(restFor(e))}</div>
+        ${row.sub ? `<div class="swap-tag">⇄ In place of ${esc(ex(row.sub)?.name || row.sub)} · today</div>` : row.added ? '<div class="swap-tag">+ Added today</div>' : ''}</div>
       <button class="howto" data-act="howto">${I.play}How to</button></div>
     ${last || sug ? `<div class="last">${last ? `<div><span class="k">Last · ${fmtDate(last.session.date)}</span> <span class="sets">${lastTxt}</span>${e.perSide ? ` <span class="k">/${side}</span>` : ''}</div>` : ''}${sugHTML}</div>` : ''}
     <div class="sets-h"><span>Set</span><span>lb${e.equipment === 'dumbbell' ? ' / DB' : ''}</span><span>Reps${e.perSide ? ` / ${side}` : ''}</span><span></span></div>
     ${rows}
+    ${entry.next ? `<button class="next-line" data-act="next">${I.target}<span class="grow">Next time: <b>${fmtW(entry.next.w)} lb × ${entry.next.rMin}${entry.next.rMax > entry.next.rMin ? `–${entry.next.rMax}` : '+'}</b></span><span class="muted">Edit</span></button>` : ''}
     <div class="ex-actions"><button class="ghost" data-act="add">${'+ Add set'}</button><button class="ghost sm" data-act="rm" aria-label="Remove last set">−</button>
       ${e.perSide || !['barbell', 'bodyweight'].includes(e.equipment) ? `<button class="chip ${e.perSide ? 'on' : ''}" data-act="side" style="align-self:center">Per ${side}</button>` : ''}
       <button class="ghost sm" data-act="menu" aria-label="Exercise options" style="border-style:solid">⋯</button></div>
@@ -289,11 +291,9 @@ function exCard(s, item, idx) {
 function rerenderCard(exId) {
   const s = currentSession(); const d = day(ui.dayId);
   const card = $(`[data-ex="${exId}"]`); if (!card) return render();
-  const items = d.items.filter((it) => ex(it.exId));
-  let idx = items.findIndex((it) => it.exId === exId);
-  const item = items[idx] || { exId, sets: 0, repMin: 0, repMax: 0 };
-  if (idx < 0) idx = items.length;
-  card.outerHTML = exCard(s, item, idx);
+  const rows = sessionItems(s); const idx = rows.findIndex((r) => r.entry.exId === exId);
+  if (idx < 0) return render();
+  card.outerHTML = exCard(s, rows[idx], idx);
   const sum = $('#summary'); if (sum) sum.outerHTML = summaryCard(s, d);
   const fin = $('#finish'); if (fin) fin.className = `btn ${sessionHasWork(s) ? '' : 'secondary'}`;
 }
@@ -304,6 +304,7 @@ $('#view').addEventListener('click', (e) => {
   const dayBtn = e.target.closest('[data-day]');
   if (dayBtn) { haptic(8); ui.dayId = dayBtn.dataset.day || null; render(); return; }
   if (e.target.closest('#finish')) return finishWorkout();
+  if (e.target.closest('#addtoday')) return addToToday();
   const act = e.target.closest('[data-act]'); if (!act) return;
   const card = act.closest('[data-ex]'); const exId = card.dataset.ex;
   const s = currentSession(); const entry = s.entries.find((x) => x.exId === exId);
@@ -311,7 +312,8 @@ $('#view').addEventListener('click', (e) => {
   const e2 = ex(exId);
   switch (act.dataset.act) {
     case 'howto': return openHowTo(exId);
-    case 'menu': return openItemEditor(ui.dayId, exId);
+    case 'menu': return openExerciseActions(exId);
+    case 'next': return openNextTarget(exId);
     case 'warm': entry.sets[i].warmup = !entry.sets[i].warmup; haptic(6); break;
     case 'side': e2.perSide = !e2.perSide; haptic(6); break;
     case 'add': {
@@ -324,7 +326,7 @@ $('#view').addEventListener('click', (e) => {
       if (k >= 0) entry.sets.splice(k, 1); haptic(6); break;
     }
     case 'apply': {
-      const item = day(ui.dayId).items.find((it) => it.exId === exId);
+      const item = sessionItems(s).find((r) => r.entry.exId === exId).item;
       const sug = suggestion(item, e2, lastEntry(exId, s.id));
       let j = 0;
       for (const x of entry.sets) if (!x.warmup) { if (!x.done) { x.w = sug.weight; x.r = sug.reps[j] ?? sug.reps.at(-1); } j++; }
@@ -406,6 +408,131 @@ function finishWorkout() {
     <button class="btn" data-close>Done</button>`);
   confetti(innerWidth / 2, innerHeight / 3);
   render();
+}
+
+// ================================================================= TODAY: swap / add / remove / next target
+function todayRow(exId) { return sessionItems(currentSession()).find((r) => r.entry.exId === exId); }
+
+function openExerciseActions(exId) {
+  const s = currentSession(); const row = todayRow(exId); if (!row) return;
+  const e = ex(exId); const slot = row.sub || (row.plan && row.plan.exId);
+  const opt = (id, icon, t, sub, cls = '') => `<button class="list-row ${cls}" data-a="${id}"><div class="mini-btn">${icon}</div><div class="grow"><div class="t">${t}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div></button>`;
+  openSheet(`${sheetHead(esc(e.name), row.sub ? `Swapped in for ${esc(ex(row.sub).name)} today` : row.added ? 'Added just for today' : `${esc(day(s.dayId).name)} plan exercise`)}
+    <div class="card flat">
+      ${slot ? opt('swap', '⇄', 'Swap exercise', `Today only — your ${esc(day(s.dayId).name)} plan stays the same`) : ''}
+      ${row.sub ? opt('restore', '↺', `Back to ${esc(ex(row.sub).name)}`, 'Undo today’s swap') : ''}
+      ${opt('next', I.target, entry0(row).next ? 'Edit next-time target' : 'Set next-time target', 'Shows as your target next session')}
+      ${row.sub ? opt('perm', I.check, 'Make this swap permanent', `Replace ${esc(ex(row.sub).name)} in the plan`) : ''}
+      ${row.added ? opt('addplan', I.plus, `Add to ${esc(day(s.dayId).name)} plan`, 'Keep it in this day from now on') : ''}
+      ${!row.sub && !row.added ? opt('plan', I.edit, 'Edit in plan', 'Sets, rep range, rest, weight jump') : ''}
+      ${opt('remove', I.trash, 'Skip today', 'Remove it from today’s workout', 'del')}
+    </div>`,
+  (sh, close) => {
+    $$('[data-a]', sh).forEach((b) => b.onclick = () => {
+      const a = b.dataset.a; close();
+      setTimeout(() => {
+        if (a === 'swap') swapExercise(exId);
+        else if (a === 'restore') restoreSlot(exId);
+        else if (a === 'next') openNextTarget(exId);
+        else if (a === 'plan') openItemEditor(s.dayId, exId);
+        else if (a === 'perm') makeSwapPermanent(exId);
+        else if (a === 'addplan') { const it = { exId, ...row.item }; day(s.dayId).items.push(it); delete row.entry.added; delete row.entry.plan; save(true); render(); toast(`Added to ${esc(day(s.dayId).name)}`); }
+        else if (a === 'remove') skipToday(exId);
+      }, 240);
+    });
+  });
+}
+const entry0 = (row) => row.entry;
+
+function swapExercise(exId) {
+  const s = currentSession(); const row = todayRow(exId);
+  const slot = row.sub || row.plan.exId; const slotItem = day(s.dayId).items.find((it) => it.exId === slot);
+  const inToday = s.entries.map((x) => x.exId);
+  openExercisePicker('Swap for…', `Replacing ${esc(ex(exId).name)} today only`, inToday.filter((x) => x !== slot), (newId) => {
+    const at = s.entries.indexOf(row.entry);
+    const keep = doneSets(row.entry).length > 0;
+    if (keep) { delete row.entry.sub; row.entry.added = true; row.entry.plan = row.item; } // keep sets already logged
+    else s.entries.splice(at, 1);
+    s.entries = s.entries.filter((x) => !(x.exId === slot && !doneSets(x).length)); // drop untouched plan entry
+    if (newId !== slot) {
+      const plan = rangeFor(newId, slotItem);
+      const ne = { exId: newId, sub: slot, plan, sets: prefillSets({ exId: newId, ...plan }, s.id) };
+      s.entries.splice(keep ? at + 1 : at, 0, ne);
+    }
+    save(true); render(); haptic(12);
+    toast(newId === slot ? `Back to ${esc(ex(slot).name)}` : `Swapped in ${esc(ex(newId).name)} · today only`);
+  });
+}
+
+function restoreSlot(exId) {
+  const s = currentSession(); const row = todayRow(exId); const slot = row.sub;
+  const go = () => {
+    const at = s.entries.indexOf(row.entry);
+    if (doneSets(row.entry).length) { delete row.entry.sub; row.entry.added = true; row.entry.plan = row.item; }
+    else s.entries.splice(at, 1);
+    s.skipped = (s.skipped || []).filter((x) => x !== slot);
+    const it = day(s.dayId).items.find((x) => x.exId === slot);
+    s.entries.splice(Math.max(0, at), 0, { exId: slot, sets: prefillSets(it, s.id) });
+    save(true); render(); toast(`Back to ${esc(ex(slot).name)}`);
+  };
+  go();
+}
+
+function makeSwapPermanent(exId) {
+  const s = currentSession(); const row = todayRow(exId); const d = day(s.dayId);
+  confirmSheet('Make swap permanent?', `${esc(ex(exId).name)} replaces ${esc(ex(row.sub).name)} in ${esc(d.name)} from now on (${row.item.sets} × ${row.item.repMin}–${row.item.repMax}). Your history is kept.`, 'Replace in plan', () => {
+    const it = d.items.find((x) => x.exId === row.sub);
+    it.exId = exId; it.sets = row.item.sets; it.repMin = row.item.repMin; it.repMax = row.item.repMax;
+    delete row.entry.sub; delete row.entry.plan;
+    save(true); render(); toast('Plan updated');
+  }, false);
+}
+
+function skipToday(exId) {
+  const s = currentSession(); const row = todayRow(exId);
+  const go = () => {
+    s.entries = s.entries.filter((x) => x !== row.entry);
+    const slot = row.sub || (row.plan && row.plan.exId);
+    if (slot) s.skipped = [...new Set([...(s.skipped || []), slot])];
+    save(true); render(); toast(`Skipped ${esc(ex(exId).name)} today`);
+  };
+  if (doneSets(row.entry).length) confirmSheet('Skip and delete sets?', `You've logged ${doneSets(row.entry).length} set(s) of ${esc(ex(exId).name)} today. They'll be deleted.`, 'Delete', go);
+  else go();
+}
+
+function addToToday() {
+  const s = currentSession(); const d = day(s.dayId);
+  openExercisePicker('Add to today', `Just for this ${esc(d.name)} session`, s.entries.map((x) => x.exId), (exId) => {
+    if ((s.skipped || []).includes(exId)) { s.skipped = s.skipped.filter((x) => x !== exId); getSession(s.date, s.dayId); }
+    else {
+      const plan = rangeFor(exId);
+      s.entries.push({ exId, added: true, plan, sets: prefillSets({ exId, ...plan }, s.id) });
+    }
+    save(true); render(); toast(`Added ${esc(ex(exId).name)}`);
+    setTimeout(() => $(`[data-ex="${exId}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+  });
+}
+
+function openNextTarget(exId) {
+  const s = currentSession(); const row = todayRow(exId); const entry = row.entry; const it = row.item;
+  const sug = suggestion(it, ex(exId), lastEntry(exId, s.id));
+  const nx = entry.next || { w: sug.weight ?? '', rMin: it.repMin, rMax: it.repMax, note: '' };
+  openSheet(`${sheetHead('Next-time target', esc(ex(exId).name))}
+    <p class="muted small" style="margin-top:0">Shown as your target the next time you do this exercise, instead of the automatic suggestion.</p>
+    <div class="grid3"><label class="field"><span>Weight lb</span><input class="input" id="nx-w" inputmode="decimal" value="${nx.w === '' ? '' : fmtW(nx.w)}"></label>
+      <label class="field"><span>Reps min</span><input class="input" id="nx-lo" inputmode="numeric" value="${nx.rMin}"></label>
+      <label class="field"><span>Reps max</span><input class="input" id="nx-hi" inputmode="numeric" value="${nx.rMax}"></label></div>
+    <label class="field"><span>Note (optional)</span><input class="input" id="nx-note" value="${esc(nx.note || '')}" placeholder="e.g. 170 for all 4 sets"></label>
+    <button class="btn" id="nx-save">Save target</button>${entry.next ? '<div class="spacer"></div><button class="btn danger sm" id="nx-clear">Clear target</button>' : ''}`,
+  (sh, close) => {
+    $('#nx-save', sh).onclick = () => {
+      const w = num($('#nx-w', sh).value.replace(',', '.')); if (w === '') { toast('Enter a weight'); return; }
+      const lo = Math.max(1, +$('#nx-lo', sh).value || it.repMin); const hi = Math.max(lo, +$('#nx-hi', sh).value || lo);
+      entry.next = { w, rMin: lo, rMax: hi, note: $('#nx-note', sh).value.trim() };
+      save(true); close(); rerenderCard(exId); toast('Target saved for next time');
+    };
+    $('#nx-clear', sh)?.addEventListener('click', () => { delete entry.next; save(true); close(); rerenderCard(exId); });
+  });
 }
 
 // ================================================================= HOW-TO SHEET
@@ -524,7 +651,7 @@ function openExerciseDetail(exId) {
 
 function openSessionDetail(id) {
   const s = state.sessions.find((x) => x.id === id); if (!s) return;
-  const body = () => s.entries.filter((e) => doneSets(e).length && ex(e.exId)).map((e) => `<div class="hs-ex"><b>${esc(ex(e.exId).name)}</b>
+  const body = () => s.entries.filter((e) => doneSets(e).length && ex(e.exId)).map((e) => `<div class="hs-ex"><b>${esc(ex(e.exId).name)}</b>${e.sub ? ` <span class="muted small">in place of ${esc(ex(e.sub)?.name || '')}</span>` : ''}
     <div class="hs-sets">${e.sets.map((y, i) => y.done ? `<button class="pill ${y.warmup ? 'wu' : ''}" data-del="${e.exId}:${i}">${y.warmup ? 'W ' : ''}${fmtW(y.w)}×${y.r}${y.pr ? ' 🏆' : ''}</button>` : '').join('')}</div></div>`).join('');
   openSheet(`${sheetHead(esc(day(s.dayId)?.name || 'Workout'), fmtDate(s.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}
     <div class="card" id="sbody">${body()}</div><p class="muted small">Tap a set to delete it.</p>
@@ -695,8 +822,15 @@ function syncDraftSets(dayId, it) {
 
 function openAddExercise(dayId) {
   const d = day(dayId);
-  const avail = Object.values(state.exercises).filter((e) => !d.items.some((it) => it.exId === e.id)).sort((a, b) => a.name.localeCompare(b.name));
-  openSheet(`${sheetHead(`Add to ${esc(d.name)}`)}
+  openExercisePicker(`Add to ${esc(d.name)}`, '', d.items.map((it) => it.exId), (exId) => {
+    d.items.push({ exId, ...rangeFor(exId) }); save(true); render(); toast(`Added ${esc(ex(exId).name)}`);
+  });
+}
+
+/** Searchable exercise list + "create new". onPick(exId) runs after the sheet closes. */
+function openExercisePicker(title, sub, excludeIds, onPick) {
+  const avail = Object.values(state.exercises).filter((e) => !excludeIds.includes(e.id)).sort((a, b) => a.name.localeCompare(b.name));
+  openSheet(`${sheetHead(title, sub)}
     <input class="input" id="q" placeholder="Search exercises" autocomplete="off">
     <div class="card flat" style="margin-top:10px" id="lib">${avail.map((e) => `<button class="list-row" data-pick="${e.id}" data-name="${esc(e.name.toLowerCase())}"><div class="thumb">${figureSVG(e.illus, 0.5)}</div><div class="grow"><div class="t">${esc(e.name)}</div><div class="s">${(e.muscles || []).map((m) => MUSCLES[m]).join(', ')}</div></div>${I.plus.replace('<svg', '<svg class="chev"')}</button>`).join('')}</div>
     <div class="section-title">Or create a new one</div>
@@ -707,7 +841,7 @@ function openAddExercise(dayId) {
       <label class="field"><span>Illustration</span><select class="input" id="n-ill">${FIGURE_KEYS.map((k) => `<option value="${k}">${FIGURE_LABELS[k]}</option>`).join('')}</select></label></div>
     <button class="btn" id="n-add">Create & add</button>`,
   (sh, close) => {
-    const add = (exId) => { d.items.push({ exId, sets: 3, repMin: 8, repMax: 12 }); save(true); close(); render(); toast(`Added ${esc(ex(exId).name)}`); };
+    const add = (exId) => { close(); onPick(exId); };
     $('#q', sh).addEventListener('input', (ev) => { const q = ev.target.value.toLowerCase(); $$('[data-pick]', sh).forEach((b) => { b.hidden = !b.dataset.name.includes(q); }); });
     $('#lib', sh).addEventListener('click', (ev) => { const b = ev.target.closest('[data-pick]'); if (b) add(b.dataset.pick); });
     $('#n-add', sh).onclick = () => {

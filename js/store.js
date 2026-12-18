@@ -14,6 +14,7 @@ export function seedState() {
     sessions: clone(HISTORY).map((x) => ({ ...x, startedAt: null, finishedAt: null })),
     bodyweight: [],
     settings: clone(DEFAULT_SETTINGS),
+    appliedSeeds: HISTORY.map((h) => h.id),
   };
 }
 
@@ -32,6 +33,27 @@ function load() {
 function migrate(s) {
   s.settings = { ...clone(DEFAULT_SETTINGS), ...(s.settings || {}) };
   s.bodyweight ||= []; s.sessions ||= []; s.routine ||= clone(ROUTINE); s.exercises ||= {};
+  // New library exercises shipped in later versions
+  for (const e of EXERCISES) if (!s.exercises[e.id]) s.exercises[e.id] = { perSide: false, ...clone(e) };
+  // Seed sessions shipped in later versions (each applied once; deleting it later won't bring it back)
+  s.appliedSeeds ||= ['seed-2026-12-17'];
+  for (const h of HISTORY) {
+    if (s.appliedSeeds.includes(h.id)) continue;
+    s.appliedSeeds.push(h.id);
+    if (s.sessions.some((x) => x.id === h.id)) continue;
+    const same = s.sessions.find((x) => x.date === h.date && x.dayId === h.dayId);
+    if (same && same.entries.some((e) => e.sets.some((x) => x.done))) {
+      // already logged something that day: only add exercises that aren't there yet
+      for (const e of h.entries) {
+        const cur = same.entries.find((x) => x.exId === e.exId);
+        if (!cur) same.entries.push(clone(e));
+        else if (!cur.sets.some((x) => x.done)) Object.assign(cur, clone(e));
+      }
+    } else {
+      if (same) s.sessions = s.sessions.filter((x) => x !== same);
+      s.sessions.push({ ...clone(h), startedAt: null, finishedAt: null });
+    }
+  }
   return s;
 }
 
@@ -122,18 +144,27 @@ export function suggestion(item, exercise, last) {
   }
   const work = workingSets(last.entry);
   if (!work.length) return suggestion(item, exercise, null);
+  const nx = last.entry.next;
+  if (nx && nx.w != null) {
+    const lo = nx.rMin || repMin, hi = nx.rMax || repMax;
+    return { kind: 'plan', weight: nx.w, reps: Array(n).fill(lo), headline: `Your target: ${fmtW(nx.w)} lb × ${lo}${hi > lo ? `–${hi}` : '+'}`,
+      detail: nx.note || `Set last time. Hit ${hi} on all sets → add weight.` };
+  }
   const topW = Math.max(...work.map((x) => x.w));
   const atTop = work.filter((x) => x.w === topW);
   const allMax = atTop.every((x) => x.r >= repMax);
 
-  if (allMax && atTop.length >= n) {
+  // Lighter sets before the top weight count as ramp-up: if every set at the top weight hit the top
+  // of the range, it's time to add weight.
+  if (allMax) {
     const next = topW + inc;
     if (!inc) {
       return { kind: 'up', weight: topW, reps: Array(n).fill(repMax), headline: `Top of range hit — add reps or load`,
         detail: `You hit ${repMax} on every set. Add a rep, a pause, or hold a weight.` };
     }
+    const all = atTop.length >= n ? `all ${n} sets` : atTop.length > 1 ? `all ${atTop.length} sets` : 'your top set';
     return { kind: 'up', weight: next, reps: Array(n).fill(repMin), headline: `Go up to ${fmtW(next)} lb`,
-      detail: `You hit ${repMax} on all ${n} sets at ${fmtW(topW)}. Aim for ${repMin}+ reps at ${fmtW(next)}.` };
+      detail: `You hit ${repMax}+ on ${all} at ${fmtW(topW)}. Aim for ${repMin}+ reps on every set at ${fmtW(next)}.` };
   }
 
   const reps = [];
@@ -181,7 +212,8 @@ export function syncSessionToRoutine(s) {
   const d = day(s.dayId);
   if (!d) return;
   for (const item of d.items) {
-    if (s.entries.some((e) => e.exId === item.exId)) continue;
+    if ((s.skipped || []).includes(item.exId)) continue;
+    if (s.entries.some((e) => e.exId === item.exId || e.sub === item.exId)) continue;
     s.entries.push({ exId: item.exId, sets: prefillSets(item, s.id) });
   }
 }
@@ -231,4 +263,33 @@ export function bwRolling() {
     const win = list.filter((q) => q.date >= from && q.date <= p.date);
     return { date: p.date, w: p.w, avg: win.reduce((a, q) => a + q.w, 0) / win.length };
   });
+}
+
+/** Sets/reps to use for an exercise outside its plan slot: its plan item on any day, else its own default, else a fallback. */
+export function rangeFor(exId, fallback = { sets: 3, repMin: 8, repMax: 12 }) {
+  for (const d of state.routine) { const it = d.items.find((x) => x.exId === exId); if (it) return { sets: it.sets, repMin: it.repMin, repMax: it.repMax }; }
+  const r = ex(exId)?.range;
+  return r ? { sets: fallback.sets, repMin: r[0], repMax: r[1] } : { ...fallback };
+}
+
+/**
+ * What to show for a session, in order: each plan item (or what it was swapped for today),
+ * then anything added just for today. Returns [{ item, entry, plan, sub }].
+ */
+export function sessionItems(s) {
+  const d = day(s.dayId); const out = []; const used = new Set();
+  for (const it of d?.items || []) {
+    if (!ex(it.exId)) continue;
+    const entry = s.entries.find((e) => e.sub === it.exId) || s.entries.find((e) => e.exId === it.exId && !e.sub);
+    if (!entry || !ex(entry.exId)) continue;
+    used.add(entry);
+    out.push(entry.sub
+      ? { entry, sub: it.exId, plan: it, item: { exId: entry.exId, ...(entry.plan || rangeFor(entry.exId, it)) } }
+      : { entry, plan: it, item: it });
+  }
+  for (const e of s.entries) {
+    if (used.has(e) || !ex(e.exId) || (!e.added && !doneSets(e).length)) continue;
+    out.push({ entry: e, added: true, item: { exId: e.exId, ...(e.plan || rangeFor(e.exId, { sets: Math.max(1, workingSets(e).length) })) } });
+  }
+  return out;
 }

@@ -117,6 +117,16 @@ export const EXERCISES = [
     muscles: ['abs'], illus: 'hanging-knee-raise',
     cues: ['Dead hang, shoulders engaged', 'Curl the pelvis up — knees toward the chest', 'Pause at the top', 'Lower slowly without swinging'],
     mistakes: ['Swinging for momentum', 'Only lifting the thighs (no pelvic curl)', 'Dropping fast'] },
+
+  // ---- Alternates (swap-ins). `range` is the default rep range when used outside the plan.
+  { id: 'seated-leg-curl', name: 'Seated Leg Curl', type: 'isolation', equipment: 'machine', increment: 15, range: [10, 15],
+    muscles: ['hamstrings'], illus: 'seated-leg-curl',
+    cues: ['Knees lined up with the machine pivot, thigh pad locked down', 'Lean your torso slightly forward for a bigger hamstring stretch', 'Curl the heels down and back as far as you can; squeeze', 'Let the legs rise slowly to almost straight'],
+    mistakes: ['Hips sliding forward off the seat', 'Swinging the weight with momentum', 'Stopping short of the full curl'] },
+  { id: 'ab-crunch-machine', name: 'Ab Crunch Machine', type: 'isolation', equipment: 'machine', increment: 15, range: [12, 15],
+    muscles: ['abs'], illus: 'ab-crunch-machine',
+    cues: ['Seat set so the pads sit on your upper chest/shoulders', 'Exhale and curl your ribs toward your hips', 'Pause and squeeze at the bottom', 'Return slowly; keep tension at the top'],
+    mistakes: ['Pulling with the arms', 'Pushing with the legs/hips', 'Letting the stack crash between reps'] },
 ];
 
 const it = (exId, sets, repMin, repMax) => ({ exId, sets, repMin, repMax });
@@ -150,6 +160,16 @@ export const HISTORY = [
     { exId: 'lat-pulldown-neutral', sets: [s(85, 10), s(100, 10), s(100, 8)] },
     { exId: 'incline-db-curl', sets: [s(25, 8), s(25, 8), s(25, 6)] },
     { exId: 'overhead-triceps-ext', sets: [s(17.5, 10), s(27.5, 8), s(27.5, 6)] },
+  ] },
+  // Lower A done on a Friday, with RDL → seated leg curl and cable crunch → ab crunch machine.
+  // `next` = the target you set for next time; `sub` = the plan exercise it replaced (today only).
+  { id: 'seed-2026-12-18', date: '2026-12-18', dayId: 'lowerA', entries: [
+    { exId: 'back-squat', sets: [s(95, 10), s(115, 10), s(115, 12)], next: { w: 135, rMin: 6, rMax: 10, note: 'Next session: 135 lb, aim for 6–10 reps.' } },
+    { exId: 'seated-leg-curl', sub: 'rdl', sets: [s(85, 15), s(100, 10), s(100, 8)], next: { w: 100, rMin: 10, rMax: 15, note: '100 lb, aim for 10+ reps on every set.' } },
+    { exId: 'leg-press', sets: [s(70, 15), s(100, 10), s(115, 15), s(130, 15)], next: { w: 150, rMin: 10, rMax: 15, note: '150 lb, aim for 10–15 reps.' } },
+    { exId: 'leg-extension', sets: [s(85, 10), s(85, 10), s(85, 10)] },
+    { exId: 'calf-raise', sets: [s(130, 15), s(150, 15), s(170, 12)], next: { w: 170, rMin: 12, rMax: 15, note: '170 lb for all 4 sets, aim for 12–15 reps.' } },
+    { exId: 'ab-crunch-machine', sub: 'cable-crunch', sets: [s(70, 20), s(100, 10), s(100, 10)], next: { w: 100, rMin: 12, rMax: 15, note: '100 lb, aim for 12–15 reps.' } },
   ] },
 ];
 

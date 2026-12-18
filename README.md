@@ -19,6 +19,9 @@ Plain HTML/CSS/JS with no build step and no dependencies. All data lives in `loc
 | `js/app.js` | Screens: Workout, Progress, Body, Plan, plus the sheets and the rest timer |
 | `sw.js`, `manifest.webmanifest`, `icons/` | PWA (offline + home-screen install) |
 
+## Changing a workout on the day
+On the Workout tab, tap **⋯** on any exercise to **swap** it for another one (today only), **skip** it, set a **next-time target**, or make a swap **permanent** in the plan. **+ Add exercise to today** adds a one-off exercise.
+
 ## Run locally
 ```bash
 python3 -m http.server 8000   # then open http://localhost:8000
