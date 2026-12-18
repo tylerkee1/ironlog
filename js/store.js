@@ -1,0 +1,234 @@
+// State, persistence (localStorage), and workout logic (double progression, PRs, volume).
+import { EXERCISES, ROUTINE, HISTORY, DEFAULT_SETTINGS } from './data.js';
+
+const KEY = 'ironlog.v1';
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+export function seedState() {
+  const exercises = {};
+  for (const e of EXERCISES) exercises[e.id] = { perSide: false, ...clone(e) };
+  return {
+    version: 1,
+    exercises,
+    routine: clone(ROUTINE),
+    sessions: clone(HISTORY).map((x) => ({ ...x, startedAt: null, finishedAt: null })),
+    bodyweight: [],
+    settings: clone(DEFAULT_SETTINGS),
+  };
+}
+
+export let state = load();
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return migrate(JSON.parse(raw));
+  } catch (e) { console.warn('load failed', e); }
+  const s = seedState();
+  localStorage.setItem(KEY, JSON.stringify(s));
+  return s;
+}
+
+function migrate(s) {
+  s.settings = { ...clone(DEFAULT_SETTINGS), ...(s.settings || {}) };
+  s.bodyweight ||= []; s.sessions ||= []; s.routine ||= clone(ROUTINE); s.exercises ||= {};
+  return s;
+}
+
+let saveTimer = null;
+export function save(now = false) {
+  clearTimeout(saveTimer);
+  const write = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { console.error(e); } };
+  if (now) write(); else saveTimer = setTimeout(write, 150);
+}
+window.addEventListener('pagehide', () => save(true));
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(true); });
+
+export function replaceState(next) { state = migrate(next); save(true); }
+export function resetState() { state = seedState(); save(true); }
+
+// ---------- dates (local time, YYYY-MM-DD)
+export const pad = (n) => String(n).padStart(2, '0');
+export const ymd = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const parseYmd = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+export const addDays = (s, n) => { const d = parseYmd(s); d.setDate(d.getDate() + n); return ymd(d); };
+export const fmtDate = (s, opts = { month: 'short', day: 'numeric' }) => parseYmd(s).toLocaleDateString('en-US', opts);
+export const weekStart = (s) => { const d = parseYmd(s); const wd = (d.getDay() + 6) % 7; d.setDate(d.getDate() - wd); return ymd(d); };
+
+// ---------- numbers
+export const fmtW = (w) => (w == null || w === '' ? '–' : (Math.round(w * 100) / 100).toString());
+export const e1rm = (w, r) => (!w || !r ? 0 : r === 1 ? w : w * (1 + r / 30)); // Epley
+
+// ---------- lookups
+export const ex = (id) => state.exercises[id];
+export const day = (id) => state.routine.find((d) => d.id === id);
+export const doneSets = (entry) => (entry?.sets || []).filter((x) => x.done);
+export const workingSets = (entry) => doneSets(entry).filter((x) => !x.warmup);
+export const sessionHasWork = (s) => s.entries.some((e) => doneSets(e).length);
+
+export function sortedSessions() {
+  return state.sessions.filter(sessionHasWork).sort((a, b) => (a.date === b.date ? (a.startedAt || 0) - (b.startedAt || 0) : a.date < b.date ? -1 : 1));
+}
+
+/** Most recent previous entry for an exercise, excluding a given session. */
+export function lastEntry(exId, excludeSessionId) {
+  const list = sortedSessions().filter((s) => s.id !== excludeSessionId);
+  for (let i = list.length - 1; i >= 0; i--) {
+    const e = list[i].entries.find((x) => x.exId === exId && doneSets(x).length);
+    if (e) return { session: list[i], entry: e };
+  }
+  return null;
+}
+
+/** All (session, entry) pairs for an exercise in date order. */
+export function exerciseHistory(exId) {
+  const out = [];
+  for (const s of sortedSessions()) {
+    const e = s.entries.find((x) => x.exId === exId && doneSets(x).length);
+    if (e) {
+      const work = workingSets(e);
+      const top = work.reduce((b, x) => (!b || x.w > b.w || (x.w === b.w && x.r > b.r) ? x : b), null);
+      const best1rm = Math.max(0, ...work.map((x) => e1rm(x.w, x.r)));
+      out.push({ session: s, entry: e, top, best1rm, volume: work.reduce((a, x) => a + x.w * x.r, 0) });
+    }
+  }
+  return out;
+}
+
+/** Best e1RM / heaviest weight for an exercise before a given moment (excluding a set object). */
+export function bests(exId, excludeSet) {
+  let best1 = 0, bestW = 0;
+  for (const s of state.sessions) for (const e of s.entries) {
+    if (e.exId !== exId) continue;
+    for (const x of e.sets) {
+      if (!x.done || x.warmup || x === excludeSet) continue;
+      best1 = Math.max(best1, e1rm(x.w, x.r)); bestW = Math.max(bestW, x.w);
+    }
+  }
+  return { best1, bestW };
+}
+
+/**
+ * Double progression.
+ * Work in the rep range; once the top of the range is hit on every working set, add weight.
+ * Returns { kind, weight, reps[], headline, detail }.
+ */
+export function suggestion(item, exercise, last) {
+  const { sets: n, repMin, repMax } = item;
+  const inc = exercise.increment || 0;
+  if (!last) {
+    return { kind: 'new', weight: null, reps: Array(n).fill(repMin), headline: 'First time — find your weight',
+      detail: `Pick a weight you can do for ~${repMin}–${Math.min(repMin + 2, repMax)} clean reps on set 1.` };
+  }
+  const work = workingSets(last.entry);
+  if (!work.length) return suggestion(item, exercise, null);
+  const topW = Math.max(...work.map((x) => x.w));
+  const atTop = work.filter((x) => x.w === topW);
+  const allMax = atTop.every((x) => x.r >= repMax);
+
+  if (allMax && atTop.length >= n) {
+    const next = topW + inc;
+    if (!inc) {
+      return { kind: 'up', weight: topW, reps: Array(n).fill(repMax), headline: `Top of range hit — add reps or load`,
+        detail: `You hit ${repMax} on every set. Add a rep, a pause, or hold a weight.` };
+    }
+    return { kind: 'up', weight: next, reps: Array(n).fill(repMin), headline: `Go up to ${fmtW(next)} lb`,
+      detail: `You hit ${repMax} on all ${n} sets at ${fmtW(topW)}. Aim for ${repMin}+ reps at ${fmtW(next)}.` };
+  }
+
+  const reps = [];
+  for (let i = 0; i < n; i++) {
+    const prev = atTop[i]?.r;
+    reps.push(prev == null ? repMin : Math.min(repMax, prev + 1));
+  }
+  const nextW = inc ? fmtW(topW + inc) : null;
+  const rule = nextW ? `Hit ${repMax} on all ${n} sets → go up to ${nextW}.` : `Hit ${repMax} on all ${n} sets, then add load.`;
+  if (atTop.length < n) {
+    return { kind: 'consolidate', weight: topW, reps, headline: `All ${n} sets at ${fmtW(topW)}`,
+      detail: `Only ${atTop.length} set${atTop.length > 1 ? 's' : ''} at ${fmtW(topW)} last time. Aim ${repMin}+ on each. ${rule}` };
+  }
+  if (atTop.some((x) => x.r < repMin)) {
+    return { kind: 'build', weight: topW, reps, headline: `Stay at ${fmtW(topW)} — build reps`,
+      detail: `Some sets were under ${repMin}. Beat last time: ${reps.join(', ')}. ${rule}` };
+  }
+  return { kind: 'stay', weight: topW, reps, headline: `Stay at ${fmtW(topW)} — beat ${atTop.map((x) => x.r).join(', ')}`,
+    detail: `Target ${reps.join(', ')}. ${rule}` };
+}
+
+export function restFor(exercise, set) {
+  const st = state.settings;
+  if (set?.warmup) return st.restWarmup;
+  if (exercise.rest) return exercise.rest;
+  return exercise.type === 'compound' ? st.restCompound : st.restIsolation;
+}
+
+// ---------- sessions
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+/** Find or create the draft/active session for (date, dayId). */
+export function getSession(date, dayId) {
+  let s = state.sessions.find((x) => x.date === date && x.dayId === dayId);
+  if (!s) {
+    s = { id: `${date}-${dayId}-${uid()}`, date, dayId, entries: [], startedAt: null, finishedAt: null };
+    state.sessions.push(s);
+  }
+  syncSessionToRoutine(s);
+  return s;
+}
+
+/** Ensure a session has an entry (pre-filled with last time) for each routine item. */
+export function syncSessionToRoutine(s) {
+  const d = day(s.dayId);
+  if (!d) return;
+  for (const item of d.items) {
+    if (s.entries.some((e) => e.exId === item.exId)) continue;
+    s.entries.push({ exId: item.exId, sets: prefillSets(item, s.id) });
+  }
+}
+
+export function prefillSets(item, sessionId) {
+  const last = lastEntry(item.exId, sessionId);
+  const sets = [];
+  if (last) {
+    const prev = doneSets(last.entry);
+    for (const x of prev) sets.push({ w: x.w, r: x.r, warmup: !!x.warmup, done: false });
+    const work = sets.filter((x) => !x.warmup).length;
+    const lw = sets.filter((x) => !x.warmup).at(-1);
+    for (let i = work; i < item.sets; i++) sets.push({ w: lw?.w ?? '', r: lw?.r ?? item.repMin, warmup: false, done: false });
+  } else {
+    for (let i = 0; i < item.sets; i++) sets.push({ w: '', r: '', warmup: false, done: false });
+  }
+  return sets;
+}
+
+/** Remove empty drafts from other days so history stays clean. */
+export function pruneDrafts(keepId) {
+  state.sessions = state.sessions.filter((s) => s.id === keepId || sessionHasWork(s));
+}
+
+// ---------- weekly volume (hard sets per muscle; secondary muscles count 0.5)
+export function weeklyVolume(weekStartYmd) {
+  const end = addDays(weekStartYmd, 7);
+  const out = {};
+  for (const s of sortedSessions()) {
+    if (s.date < weekStartYmd || s.date >= end) continue;
+    for (const e of s.entries) {
+      const exr = ex(e.exId); if (!exr) continue;
+      const n = workingSets(e).length;
+      (exr.muscles || []).forEach((m, i) => { out[m] = (out[m] || 0) + n * (i === 0 ? 1 : 0.5); });
+    }
+  }
+  return out;
+}
+
+// ---------- bodyweight
+export function bwSorted() { return [...state.bodyweight].sort((a, b) => (a.date < b.date ? -1 : 1)); }
+/** 7-day rolling average for each logged day (calendar window, not entry count). */
+export function bwRolling() {
+  const list = bwSorted();
+  return list.map((p) => {
+    const from = addDays(p.date, -6);
+    const win = list.filter((q) => q.date >= from && q.date <= p.date);
+    return { date: p.date, w: p.w, avg: win.reduce((a, q) => a + q.w, 0) / win.length };
+  });
+}

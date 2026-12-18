@@ -1,0 +1,29 @@
+# IronLog — workout tracker
+
+A mobile-first PWA for a 4-day Upper/Lower hypertrophy split with double progression.
+Plain HTML/CSS/JS with no build step and no dependencies. All data lives in `localStorage` on your phone.
+
+## Files
+| Path | What it is |
+|---|---|
+| `index.html` | App shell |
+| `css/app.css` | All styles (dark theme, accent `#FF6624`) |
+| `js/data.js` | **Seed data**: exercise library (cues, mistakes, muscles), routine, and history |
+| `js/store.js` | Persistence plus the logic for double progression, PRs, weekly volume and the bodyweight rolling average |
+| `js/figures.js` | Animated SVG exercise illustrations (a posable figure, start ⇄ end) |
+| `js/charts.js` | Tiny SVG line chart with a tap/drag readout |
+| `js/app.js` | Screens: Workout, Progress, Body, Plan, plus the sheets and the rest timer |
+| `sw.js`, `manifest.webmanifest`, `icons/` | PWA (offline + home-screen install) |
+
+## Run locally
+```bash
+python3 -m http.server 8000   # then open http://localhost:8000
+```
+(Opening `index.html` directly with `file://` won't work because ES modules and the service worker need http.)
+
+## Deploying updates
+After changing any file, bump `VERSION` in `sw.js` (e.g. `ironlog-v2`). Phones then fetch the new version.
+Because the app uses stale-while-revalidate, the update shows on the **second** launch after you deploy.
+
+## Backups
+Plan → Settings → **Export JSON** (shares or downloads a file). **Import JSON** restores it on any device.
