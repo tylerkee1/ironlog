@@ -17,10 +17,16 @@ Plain HTML/CSS/JS with no build step and no dependencies. All data lives in `loc
 | `js/figures.js` | Animated SVG exercise illustrations (a posable figure, start ⇄ end) |
 | `js/charts.js` | Tiny SVG line chart with a tap/drag readout |
 | `js/app.js` | Screens: Workout, Progress, Body, Plan, plus the sheets and the rest timer |
+| `js/foods.js`, `js/nutrition.js` | Built-in foods, food log, macro goals, XP and streaks |
+| `js/online.js` | Food search and barcode lookup via [Open Food Facts](https://world.openfoodfacts.org) (free, no key) |
+| `js/scanner.js`, `js/vendor/` | Camera barcode scanning (native BarcodeDetector, or the bundled MIT-licensed zxing reader on iPhone) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | PWA (offline + home-screen install) |
 
 ## Changing a workout on the day
 On the Workout tab, tap **⋯** on any exercise to **swap** it for another one (today only), **skip** it, set a **next-time target**, or make a swap **permanent** in the plan. **+ Add exercise to today** adds a one-off exercise.
+
+## Logging food
+On the Food tab, tap **+ Add food** on a meal. Search your foods and the online database, or tap the **barcode button** to scan a package. Anything you pick or scan is saved to **My foods**, so next time it shows up instantly, even offline. If a database entry is wrong, tap it and choose **Fix this food**.
 
 ## Run locally
 ```bash

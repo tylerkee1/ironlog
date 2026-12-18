@@ -112,3 +112,27 @@ export async function searchOnline(q, signal) {
   cache.set(key, out);
   return out;
 }
+
+/** Look a product up by its barcode. Resolves to a food, { missing: true } when unknown or without nutrition. */
+export async function lookupBarcode(variants, signal) {
+  const pick = (list) => {
+    const found = list.filter((p) => variants.includes(String(p.code)));
+    for (const p of found) {
+      if (!p.product_name) p.product_name = brandOf(p) || 'Scanned food';
+      const fd = normalize(p); if (fd) { const { q: _q, ...out } = fd; return out; }
+    }
+    return found.length ? { missing: true, name: found[0].product_name } : null;
+  };
+  try {
+    const d = await getJSON(`${SEARCH}?q=${encodeURIComponent(variants.map((v) => `code:${v}`).join(' OR '))}&page_size=5&fields=${FIELDS}`, signal);
+    const r = pick(d.hits || []); if (r && !r.missing) return r;
+  } catch (e) { if (signal?.aborted) throw e; }
+  // Fallback: the main product API (has the newest additions).
+  for (const v of variants) {
+    try {
+      const d = await getJSON(`https://world.openfoodfacts.org/api/v2/product/${v}.json?fields=${FIELDS}`, signal);
+      if (d.product) { const r = pick([{ ...d.product, code: d.product.code || v }]); if (r) return r; }
+    } catch (e) { if (signal?.aborted) throw e; }
+  }
+  return { missing: true };
+}

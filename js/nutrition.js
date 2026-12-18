@@ -42,9 +42,14 @@ export function removeEntry(date, id) {
 export function saveCustomFood(fd) {
   const f = food();
   const item = { id: fd.id || `my-${uid()}`, name: fd.name, serving: fd.serving || '1 serving', cal: r1(+fd.cal || 0), p: r1(+fd.p || 0), c: r1(+fd.c || 0), f: r1(+fd.f || 0), cat: 'My foods' };
-  if (fd.source) { item.source = fd.source; item.code = fd.code; }
+  if (fd.source) item.source = fd.source;
+  if (fd.code) item.code = String(fd.code);
   f.custom = [item, ...f.custom.filter((x) => x.id !== item.id)];
   return item;
+}
+/** A food you already saved with this barcode (keeps any fixes you made). */
+export function findByCode(variants) {
+  return food().custom.find((x) => x.code && variants.includes(String(x.code))) || null;
 }
 export function toggleFavorite(id) {
   const f = food();

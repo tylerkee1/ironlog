@@ -8,7 +8,8 @@ import { mountFigure, figureSVG, FIGURE_KEYS, FIGURE_LABELS, figureNote } from '
 import { mountLineChart } from './charts.js';
 import * as nut from './nutrition.js';
 import { MEALS } from './foods.js';
-import { searchOnline } from './online.js';
+import { searchOnline, lookupBarcode } from './online.js';
+import { getDetector, startCamera, stopCamera, scanLoop, setTorch, hasTorch, codeVariants } from './scanner.js';
 
 // ---------------------------------------------------------------- helpers
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -33,13 +34,14 @@ const I = {
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   minus: '<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>',
   x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  barcode: '<svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>',
   chev: '<svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>',
   gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   more: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>',
   yt: '<svg viewBox="0 0 24 24" width="20" height="20"><rect x="2.5" y="5.5" width="19" height="13" rx="4" fill="#FF3B30"/><path d="M10 9v6l5-3z" fill="#fff"/></svg>',
 };
 
-export const APP_VERSION = 'v6';
+export const APP_VERSION = 'v7';
 
 // ---------------------------------------------------------------- UI state
 const ui = { tab: 'today', dayId: null, progMode: 'exercises', weekOffset: 0, pickedToday: null };
@@ -868,7 +870,7 @@ function openFoodSearch(meal) {
   const mealName = MEALS.find((m) => m.id === meal).name;
   let timer = 0; let ctl = null;
   openSheet(`${sheetHead(`Add to ${mealName}`)}
-    <input class="input" id="fq" type="search" enterkeyhint="search" placeholder="Search foods, brands, restaurants…" autocomplete="off">
+    <div class="fq-row"><input class="input" id="fq" type="search" enterkeyhint="search" placeholder="Search foods, brands…" autocomplete="off"><button class="scan-btn" id="fscan" aria-label="Scan a barcode">${I.barcode}</button></div>
     <div class="seg" id="ftabs">${[['recent', 'Recent'], ['favorites', '★ Saved'], ['mine', 'My foods'], ['all', 'All']].map(([k, l]) => `<button data-ft="${k}" class="${k === start ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="btn-row" style="margin:8px 0 10px"><button class="btn secondary sm" id="fquick">⚡ Quick add</button><button class="btn secondary sm" id="fnew">＋ New food</button></div>
     <div class="card flat" id="flist"></div>`,
@@ -914,9 +916,90 @@ function openFoodSearch(meal) {
       else fd = nut.findFood(b.dataset.pf);
       ctl?.abort(); close(); setTimeout(() => openServing(fd, meal), 240);
     });
+    $('#fscan', sh).onclick = () => { ctl?.abort(); close(); setTimeout(() => openScanner(meal), 200); };
+    getDetector().catch(() => {}); // warm up the barcode reader in the background
     $('#fquick', sh).onclick = () => { close(); setTimeout(() => openFoodForm(meal, true), 240); };
     $('#fnew', sh).onclick = () => { close(); setTimeout(() => openFoodForm(meal, false, $('#fq', sh).value.trim()), 240); };
   }, () => { clearTimeout(timer); ctl?.abort(); });
+}
+
+/** Full-screen camera that reads a product barcode, then looks the product up. */
+function openScanner(meal) {
+  const el = document.createElement('div'); el.className = 'scan';
+  el.innerHTML = `<video playsinline muted autoplay></video>
+    <div class="scan-frame"><i></i></div>
+    <div class="scan-top"><button class="close-x" id="sc-x" aria-label="Close">${I.x}</button><b>Scan a barcode</b><button class="close-x" id="sc-torch" aria-label="Flashlight" hidden>🔦</button></div>
+    <div class="scan-bottom"><div class="scan-msg" id="sc-msg"><span class="spin"></span>Starting the camera…</div>
+      <button class="btn secondary sm" id="sc-type">⌨︎ Type the number instead</button></div>`;
+  document.body.appendChild(el); document.body.style.overflow = 'hidden';
+  const video = $('video', el); const msg = (h) => { $('#sc-msg', el).innerHTML = h; };
+  let stream = null; let stop = null; let done = false; let torch = false;
+  const close = () => {
+    if (done) return; done = true; stop?.(); stopCamera(stream);
+    el.classList.add('closing');
+    setTimeout(() => { el.remove(); if (!$('#sheets').children.length) document.body.style.overflow = ''; }, 200);
+  };
+  $('#sc-x', el).onclick = close;
+  $('#sc-type', el).onclick = () => { close(); setTimeout(() => openBarcodeEntry(meal), 150); };
+  $('#sc-torch', el).onclick = async () => { torch = !torch; await setTorch(stream, torch).catch(() => {}); $('#sc-torch', el).classList.toggle('on', torch); };
+  (async () => {
+    try {
+      const camera = startCamera(video);
+      stream = await camera;
+      if (done) { stopCamera(stream); return; }
+      msg('<span class="spin"></span>Loading the barcode reader…');
+      const det = await getDetector();
+      if (done) return;
+      msg('Fit the barcode inside the box');
+      if (hasTorch(stream)) $('#sc-torch', el).hidden = false;
+      stop = scanLoop(video, det, (code) => { haptic(25); el.classList.add('hit'); setTimeout(() => { close(); handleBarcode(code, meal); }, 180); });
+    } catch (e) {
+      if (done) return;
+      const n = e?.name;
+      msg(n === 'NotAllowedError' ? 'Camera access is off for IronLog. Allow it when asked, or turn it on in iPhone Settings › Safari › Camera. You can also type the number.'
+        : n === 'NotFoundError' || n === 'NotSupportedError' || n === 'OverconstrainedError' ? 'No camera found on this device. Type the barcode number instead.'
+        : stream ? 'The barcode reader didn’t load. Check your connection, or type the number.' : 'Couldn’t start the camera. Type the barcode number instead.');
+    }
+  })();
+}
+
+function openBarcodeEntry(meal) {
+  openSheet(`${sheetHead('Type a barcode', 'The numbers under the bars, usually 12 or 13 digits')}
+    <input class="input" id="bc-in" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="e.g. 036632019448" style="font-size:22px;letter-spacing:.08em;text-align:center">
+    <div class="spacer"></div><button class="btn" id="bc-go">Look it up</button>`,
+  (sh, close) => {
+    const go = () => { const v = $('#bc-in', sh).value.replace(/\D/g, ''); if (v.length < 8) { toast('Barcodes have 8 to 14 digits'); return; } close(); setTimeout(() => handleBarcode(v, meal), 240); };
+    $('#bc-go', sh).onclick = go;
+    $('#bc-in', sh).addEventListener('keydown', (ev) => { if (ev.key === 'Enter') go(); });
+    setTimeout(() => $('#bc-in', sh)?.focus(), 300);
+  });
+}
+
+async function handleBarcode(code, meal) {
+  const vars = codeVariants(code);
+  const mine = nut.findByCode(vars);
+  if (mine) { openServing(mine, meal); return; }
+  const ctl = new AbortController();
+  let closeWait = openSheet(`${sheetHead('Looking it up…', `Barcode ${esc(code)}`)}<div class="ol-msg" style="justify-content:center;padding:28px"><span class="spin"></span>Checking Open Food Facts</div>`, null, () => { ctl.abort(); closeWait = null; });
+  let r;
+  try { r = await lookupBarcode(vars, ctl.signal); } catch { r = { error: true }; }
+  if (!closeWait) return; // user closed it
+  closeWait(); closeWait = null;
+  await new Promise((res) => setTimeout(res, 240));
+  if (r && !r.missing && !r.error) {
+    const fd = nut.saveCustomFood(r); save(true); haptic(14);
+    openServing(fd, meal); return;
+  }
+  const offline = r?.error || navigator.onLine === false;
+  openSheet(`${sheetHead(offline ? 'Couldn’t look it up' : 'Not in the database yet', `Barcode ${esc(code)}${r?.name ? ` · ${esc(r.name)}` : ''}`)}
+    <p class="muted" style="margin:4px 0 16px;line-height:1.5">${offline ? 'You look offline, or the food database didn’t answer. Try again in a moment.' : r?.name ? 'This product is listed but has no nutrition info. Add it once from the label and it will scan instantly from now on.' : 'Add it once from the nutrition label. IronLog remembers the barcode, so next time it scans instantly.'}</p>
+    ${offline ? '<button class="btn" id="nf-retry">Try again</button><div class="spacer"></div>' : '<button class="btn" id="nf-add">＋ Add it from the label</button><div class="spacer"></div>'}
+    <button class="btn secondary sm" id="nf-scan">📷 Scan something else</button>`,
+  (sh, close) => {
+    $('#nf-add', sh)?.addEventListener('click', () => { close(); setTimeout(() => openFoodForm(meal, false, r?.name || '', { code: vars[0] }), 240); });
+    $('#nf-retry', sh)?.addEventListener('click', () => { close(); setTimeout(() => handleBarcode(code, meal), 240); });
+    $('#nf-scan', sh).onclick = () => { close(); setTimeout(() => openScanner(meal), 200); };
+  });
 }
 
 /** Pick servings + meal for a food (new entry), or edit an existing entry. */
@@ -968,8 +1051,8 @@ function openEntryEditor(id) {
 /** Quick add (just numbers) or create a reusable food from a nutrition label. */
 function openFoodForm(meal, quick, name = '', edit = null) {
   const val = (k) => (edit ? esc(String(edit[k] ?? '')) : '');
-  openSheet(`${sheetHead(quick ? 'Quick add' : edit ? 'Edit food' : 'New food', quick ? 'Log numbers without saving a food' : edit ? 'Match it to your label. Saved for next time.' : 'Saved to My foods so you can reuse it')}
-    <label class="field"><span>Name${quick ? ' (optional)' : ''}</span><input class="input" id="ff-name" value="${edit ? val('name') : esc(name)}" placeholder="${quick ? 'Quick add' : 'e.g. Costco rotisserie chicken'}"></label>
+  openSheet(`${sheetHead(quick ? 'Quick add' : edit?.id ? 'Edit food' : 'New food', quick ? 'Log numbers without saving a food' : edit?.id ? 'Match it to your label. Saved for next time.' : edit?.code ? `Barcode ${esc(edit.code)} · type it in once and it scans instantly next time` : 'Saved to My foods so you can reuse it')}
+    <label class="field"><span>Name${quick ? ' (optional)' : ''}</span><input class="input" id="ff-name" value="${edit?.name ? val('name') : esc(name)}" placeholder="${quick ? 'Quick add' : 'e.g. Costco rotisserie chicken'}"></label>
     ${quick ? '' : `<label class="field"><span>Serving size</span><input class="input" id="ff-srv" value="${val('serving')}" placeholder="e.g. 1 cup, 2 oz, 1 bar"></label>`}
     <div class="grid2"><label class="field"><span>Protein g</span><input class="input" id="ff-p" inputmode="decimal" value="${val('p')}"></label>
       <label class="field"><span>Carbs g</span><input class="input" id="ff-c" inputmode="decimal" value="${val('c')}"></label>

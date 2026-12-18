@@ -1,9 +1,9 @@
 // Service worker: network-first (so updates show up right away), cache fallback (so it works offline).
 // Bump VERSION when you deploy changes.
-const VERSION = 'ironlog-v6';
+const VERSION = 'ironlog-v7';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
-  './js/app.js', './js/store.js', './js/data.js', './js/figures.js', './js/charts.js', './js/foods.js', './js/nutrition.js', './js/online.js',
+  './js/app.js', './js/store.js', './js/data.js', './js/figures.js', './js/charts.js', './js/foods.js', './js/nutrition.js', './js/online.js', './js/scanner.js',
   './icons/icon.svg', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png',
 ];
 self.addEventListener('install', (e) => {
