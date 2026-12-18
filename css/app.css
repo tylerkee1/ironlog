@@ -364,3 +364,11 @@ select.input { background-image: linear-gradient(45deg, transparent 50%, var(--m
 .fuel-mini .macros div { padding: 8px 2px; }
 .fuel-mini .macros b { font-size: 14px; }
 .stat { text-align: inherit; }
+
+/* online food search */
+.ol-head { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; padding: 14px 16px 8px; background: rgba(255, 255, 255, .025); border-bottom: 1px solid rgba(255, 255, 255, .04); }
+.ol-msg { padding: 16px; color: var(--muted); font-size: 14px; display: flex; align-items: center; gap: 10px; line-height: 1.4; }
+.ol-msg b { display: inline; color: var(--text); }
+.spin { width: 16px; height: 16px; flex: none; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .15); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.src-tag { color: var(--accent); }

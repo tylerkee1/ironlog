@@ -8,6 +8,7 @@ import { mountFigure, figureSVG, FIGURE_KEYS, FIGURE_LABELS, figureNote } from '
 import { mountLineChart } from './charts.js';
 import * as nut from './nutrition.js';
 import { MEALS } from './foods.js';
+import { searchOnline } from './online.js';
 
 // ---------------------------------------------------------------- helpers
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -38,7 +39,7 @@ const I = {
   yt: '<svg viewBox="0 0 24 24" width="20" height="20"><rect x="2.5" y="5.5" width="19" height="13" rx="4" fill="#FF3B30"/><path d="M10 9v6l5-3z" fill="#fff"/></svg>',
 };
 
-export const APP_VERSION = 'v5';
+export const APP_VERSION = 'v6';
 
 // ---------------------------------------------------------------- UI state
 const ui = { tab: 'today', dayId: null, progMode: 'exercises', weekOffset: 0, pickedToday: null };
@@ -850,9 +851,9 @@ function celebrate(before) {
   }
 }
 
-function foodRow(fd) {
+function foodRow(fd, attr = 'pf') {
   const fav = nut.food().favorites.includes(fd.id);
-  return `<button class="list-row" data-pf="${esc(fd.id)}" data-name="${esc(fd.name.toLowerCase())}"><div class="grow"><div class="t">${fav ? '★ ' : ''}${esc(fd.name)}</div><div class="s">${esc(fd.serving)} · ${fmtInt(fd.cal)} cal · ${r0(fd.p)}P ${r0(fd.c)}C ${r0(fd.f)}F</div></div>${I.plus.replace('<svg', '<svg class="chev"')}</button>`;
+  return `<button class="list-row" data-${attr}="${esc(fd.id)}" data-name="${esc(fd.name.toLowerCase())}"><div class="grow"><div class="t">${fav ? '★ ' : ''}${esc(fd.name)}</div><div class="s">${esc(fd.serving)} · ${fmtInt(fd.cal)} cal · ${r0(fd.p)}P ${r0(fd.c)}C ${r0(fd.f)}F</div></div>${I.plus.replace('<svg', '<svg class="chev"')}</button>`;
 }
 
 function openFoodSearch(meal) {
@@ -865,28 +866,57 @@ function openFoodSearch(meal) {
   };
   const start = lists.recent.length ? 'recent' : 'all';
   const mealName = MEALS.find((m) => m.id === meal).name;
+  let timer = 0; let ctl = null;
   openSheet(`${sheetHead(`Add to ${mealName}`)}
-    <input class="input" id="fq" placeholder="Search ${nut.allFoods().length} foods" autocomplete="off">
+    <input class="input" id="fq" type="search" enterkeyhint="search" placeholder="Search foods, brands, restaurants…" autocomplete="off">
     <div class="seg" id="ftabs">${[['recent', 'Recent'], ['favorites', '★ Saved'], ['mine', 'My foods'], ['all', 'All']].map(([k, l]) => `<button data-ft="${k}" class="${k === start ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="btn-row" style="margin:8px 0 10px"><button class="btn secondary sm" id="fquick">⚡ Quick add</button><button class="btn secondary sm" id="fnew">＋ New food</button></div>
     <div class="card flat" id="flist"></div>`,
   (sh, close) => {
-    let tab = start;
+    let tab = start; let online = { q: '', state: 'idle', items: [] };
+    const onlineHTML = (q) => {
+      if (q.length < 3) return '';
+      const mine = new Set(nut.food().custom.map((x) => x.id));
+      const items = online.q === q ? online.items.filter((x) => !mine.has(x.id)) : [];
+      const body = online.q !== q || online.state === 'loading' ? '<div class="ol-msg"><span class="spin"></span>Searching the online database…</div>'
+        : online.state === 'error' ? `<div class="ol-msg">${navigator.onLine === false ? 'You\'re offline. Online search needs internet.' : 'Couldn\'t reach the online database. Try again in a moment.'}</div>`
+        : items.length ? items.map((fd) => foodRow(fd, 'po')).join('') : `<div class="ol-msg">Nothing online for “${esc(q)}” either. Tap <b>＋ New food</b> to add it from the label.</div>`;
+      return `<div class="ol-head">🌐 Online · Open Food Facts</div>${body}`;
+    };
     const draw = () => {
-      const q = $('#fq', sh).value.trim().toLowerCase();
+      const raw = $('#fq', sh).value.trim(); const q = raw.toLowerCase();
       const src = q ? lists.all : lists[tab];
       const words = q.split(/\s+/).filter(Boolean);
       const items = src.filter((fd) => words.every((w) => fd.name.toLowerCase().includes(w)));
-      $('#flist', sh).innerHTML = items.length ? items.slice(0, 80).map(foodRow).join('')
-        : `<div class="empty">${q ? `No match for “${esc(q)}”.<br>Tap <b style="display:inline">＋ New food</b> to add it from the label.` : tab === 'recent' ? 'Foods you log show up here.' : tab === 'favorites' ? 'Tap ☆ on a food to save it here.' : 'Foods you create show up here.'}</div>`;
+      const local = items.length ? items.slice(0, q ? 25 : 80).map((fd) => foodRow(fd)).join('')
+        : q.length >= 3 ? '' : `<div class="empty">${q ? 'Keep typing to search online too.' : tab === 'recent' ? 'Foods you log show up here.' : tab === 'favorites' ? 'Tap ☆ on a food to save it here.' : 'Foods you create show up here.'}</div>`;
+      $('#flist', sh).innerHTML = local + onlineHTML(q);
+    };
+    const lookup = () => {
+      clearTimeout(timer); ctl?.abort();
+      const q = $('#fq', sh).value.trim().toLowerCase();
+      if (q.length < 3) return;
+      timer = setTimeout(async () => {
+        ctl = new AbortController(); const my = ctl;
+        online = { q, state: 'loading', items: [] }; draw();
+        try { const items = await searchOnline(q, my.signal); if (my.signal.aborted) return; online = { q, state: 'done', items }; }
+        catch (e) { if (my.signal.aborted) return; online = { q, state: 'error', items: [] }; }
+        if ($('#fq', sh)?.value.trim().toLowerCase() === q) draw();
+      }, 450);
     };
     draw();
-    $('#fq', sh).addEventListener('input', draw);
+    $('#fq', sh).addEventListener('input', () => { draw(); lookup(); });
     $('#ftabs', sh).addEventListener('click', (ev) => { const b = ev.target.closest('[data-ft]'); if (!b) return; tab = b.dataset.ft; $$('#ftabs button', sh).forEach((x) => x.classList.toggle('on', x === b)); $('#fq', sh).value = ''; draw(); });
-    $('#flist', sh).addEventListener('click', (ev) => { const b = ev.target.closest('[data-pf]'); if (!b) return; close(); setTimeout(() => openServing(nut.findFood(b.dataset.pf), meal), 240); });
+    $('#flist', sh).addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-pf],[data-po]'); if (!b) return;
+      let fd;
+      if (b.dataset.po) { const hit = online.items.find((x) => x.id === b.dataset.po); if (!hit) return; fd = nut.saveCustomFood(hit); save(true); }
+      else fd = nut.findFood(b.dataset.pf);
+      ctl?.abort(); close(); setTimeout(() => openServing(fd, meal), 240);
+    });
     $('#fquick', sh).onclick = () => { close(); setTimeout(() => openFoodForm(meal, true), 240); };
     $('#fnew', sh).onclick = () => { close(); setTimeout(() => openFoodForm(meal, false, $('#fq', sh).value.trim()), 240); };
-  });
+  }, () => { clearTimeout(timer); ctl?.abort(); });
 }
 
 /** Pick servings + meal for a food (new entry), or edit an existing entry. */
@@ -894,13 +924,15 @@ function openServing(fd, meal, entry = null) {
   let qty = entry ? entry.qty : 1; let ml = entry ? entry.meal : meal;
   const base = entry || fd;
   const favId = fd?.id;
-  openSheet(`${sheetHead(esc(base.name), esc(base.serving))}
+  const mineFd = !entry && fd?.cat === 'My foods' ? fd : null;
+  openSheet(`${sheetHead(esc(base.name), `${esc(base.serving)}${fd?.source === 'off' ? ' · <span class="src-tag">Open Food Facts</span>' : ''}`)}
     <div class="srv"><button class="step" data-q="-0.5">−</button><input class="num-in grow" id="sq" inputmode="decimal" value="${fmtQty(qty) === '½' ? 0.5 : qty}"><button class="step" data-q="0.5">+</button></div>
     <div class="chips" style="justify-content:center;margin:10px 0 4px">${[0.5, 1, 1.5, 2, 3].map((x) => `<button class="chip" data-qs="${x}">${fmtQty(x)}×</button>`).join('')}</div>
     <div class="preview" id="sprev"></div>
     <div class="seg" id="smeal">${MEALS.map((m) => `<button data-m="${m.id}" class="${m.id === ml ? 'on' : ''}">${m.icon}</button>`).join('')}</div>
     <div class="muted small" id="smname" style="text-align:center;margin-bottom:12px"></div>
     <button class="btn" id="sadd">${entry ? 'Save' : 'Add to log'}</button>
+    ${mineFd ? `<div class="spacer"></div><button class="btn secondary sm" id="sedit">✎ ${mineFd.source === 'off' ? 'Numbers look off? Fix this food' : 'Edit this food'}</button>` : ''}
     ${favId ? `<div class="spacer"></div><button class="btn secondary sm" id="sfav">${nut.food().favorites.includes(favId) ? '★ Saved to favorites' : '☆ Save to favorites'}</button>` : ''}
     ${entry ? '<div class="spacer"></div><button class="btn danger sm" id="sdel">Remove from log</button>' : ''}`,
   (sh, close) => {
@@ -923,6 +955,7 @@ function openServing(fd, meal, entry = null) {
       if (!entry) toast(`+ ${esc(fd.name)} · ${fmtInt(fd.cal * qty)} cal`);
       celebrate(before);
     };
+    $('#sedit', sh)?.addEventListener('click', () => { close(); setTimeout(() => openFoodForm(ml, false, '', mineFd), 240); });
     $('#sdel', sh)?.addEventListener('click', () => { nut.removeEntry(ui.foodDate, entry.id); save(true); close(); renderFood(); toast('Removed'); });
   });
 }
@@ -933,14 +966,15 @@ function openEntryEditor(id) {
 }
 
 /** Quick add (just numbers) or create a reusable food from a nutrition label. */
-function openFoodForm(meal, quick, name = '') {
-  openSheet(`${sheetHead(quick ? 'Quick add' : 'New food', quick ? 'Log numbers without saving a food' : 'Saved to My foods so you can reuse it')}
-    <label class="field"><span>Name${quick ? ' (optional)' : ''}</span><input class="input" id="ff-name" value="${esc(name)}" placeholder="${quick ? 'Quick add' : 'e.g. Costco rotisserie chicken'}"></label>
-    ${quick ? '' : '<label class="field"><span>Serving size</span><input class="input" id="ff-srv" placeholder="e.g. 1 cup, 2 oz, 1 bar"></label>'}
-    <div class="grid2"><label class="field"><span>Protein g</span><input class="input" id="ff-p" inputmode="decimal"></label>
-      <label class="field"><span>Carbs g</span><input class="input" id="ff-c" inputmode="decimal"></label>
-      <label class="field"><span>Fat g</span><input class="input" id="ff-f" inputmode="decimal"></label>
-      <label class="field"><span>Calories</span><input class="input" id="ff-cal" inputmode="decimal" placeholder="auto"></label></div>
+function openFoodForm(meal, quick, name = '', edit = null) {
+  const val = (k) => (edit ? esc(String(edit[k] ?? '')) : '');
+  openSheet(`${sheetHead(quick ? 'Quick add' : edit ? 'Edit food' : 'New food', quick ? 'Log numbers without saving a food' : edit ? 'Match it to your label. Saved for next time.' : 'Saved to My foods so you can reuse it')}
+    <label class="field"><span>Name${quick ? ' (optional)' : ''}</span><input class="input" id="ff-name" value="${edit ? val('name') : esc(name)}" placeholder="${quick ? 'Quick add' : 'e.g. Costco rotisserie chicken'}"></label>
+    ${quick ? '' : `<label class="field"><span>Serving size</span><input class="input" id="ff-srv" value="${val('serving')}" placeholder="e.g. 1 cup, 2 oz, 1 bar"></label>`}
+    <div class="grid2"><label class="field"><span>Protein g</span><input class="input" id="ff-p" inputmode="decimal" value="${val('p')}"></label>
+      <label class="field"><span>Carbs g</span><input class="input" id="ff-c" inputmode="decimal" value="${val('c')}"></label>
+      <label class="field"><span>Fat g</span><input class="input" id="ff-f" inputmode="decimal" value="${val('f')}"></label>
+      <label class="field"><span>Calories</span><input class="input" id="ff-cal" inputmode="decimal" value="${val('cal')}" placeholder="auto"></label></div>
     <p class="muted small" style="margin-top:-4px">Leave calories blank to work them out from the macros (4/4/9 per gram).</p>
     <button class="btn" id="ff-save">${quick ? 'Add to log' : 'Save & choose servings'}</button>`,
   (sh, close) => {
@@ -957,7 +991,7 @@ function openFoodForm(meal, quick, name = '') {
         nut.addEntry(ui.foodDate, { name: nm || 'Quick add', serving: 'quick add', cal, p, c, f }, 1, meal);
         save(true); close(); renderFood(); toast(`+ ${fmtInt(cal)} cal`); celebrate(before);
       } else {
-        const fd = nut.saveCustomFood({ name: nm, serving: $('#ff-srv', sh).value.trim() || '1 serving', cal, p, c, f });
+        const fd = nut.saveCustomFood({ ...(edit || {}), name: nm, serving: $('#ff-srv', sh).value.trim() || '1 serving', cal, p, c, f });
         save(true); close(); setTimeout(() => openServing(fd, meal), 240);
       }
     };
