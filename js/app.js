@@ -1,11 +1,13 @@
 import {
   state, save, replaceState, resetState, ymd, addDays, fmtDate, parseYmd, fmtW, e1rm, ex, day, doneSets, workingSets,
   sortedSessions, lastEntry, exerciseHistory, bests, suggestion, restFor, getSession, pruneDrafts, weeklyVolume, weekStart,
-  bwSorted, bwRolling, sessionHasWork, sessionItems, rangeFor, prefillSets,
+  bwSorted, bwRolling, sessionHasWork, sessionItems, rangeFor, prefillSets, sessionMinutes, fmtMins,
 } from './store.js';
 import { MUSCLES } from './data.js';
 import { mountFigure, figureSVG, FIGURE_KEYS, FIGURE_LABELS, figureNote } from './figures.js';
 import { mountLineChart } from './charts.js';
+import * as nut from './nutrition.js';
+import { MEALS } from './foods.js';
 
 // ---------------------------------------------------------------- helpers
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -36,7 +38,7 @@ const I = {
   yt: '<svg viewBox="0 0 24 24" width="20" height="20"><rect x="2.5" y="5.5" width="19" height="13" rx="4" fill="#FF3B30"/><path d="M10 9v6l5-3z" fill="#fff"/></svg>',
 };
 
-export const APP_VERSION = 'v4';
+export const APP_VERSION = 'v5';
 
 // ---------------------------------------------------------------- UI state
 const ui = { tab: 'today', dayId: null, progMode: 'exercises', weekOffset: 0, pickedToday: null };
@@ -64,7 +66,7 @@ $('#tabbar').addEventListener('click', (e) => { const b = e.target.closest('.tab
 function render() {
   const v = $('#view');
   v.style.animation = 'none'; void v.offsetWidth; v.style.animation = '';
-  ({ today: renderToday, history: renderProgress, body: renderBody, plan: renderPlan })[ui.tab]();
+  ({ today: renderToday, history: renderProgress, food: renderFood, body: renderBody, plan: renderPlan })[ui.tab]();
 }
 
 // ---------------------------------------------------------------- feedback: haptics, sound, toasts, confetti
@@ -248,10 +250,10 @@ function summaryCard(s, d) {
   const vol = s.entries.reduce((a, e) => a + workingSets(e).reduce((b, x) => b + x.w * x.r * (ex(e.exId)?.perSide ? 2 : 1), 0), 0);
   const prs = s.entries.reduce((a, e) => a + e.sets.filter((x) => x.done && x.pr).length, 0);
   const pct = total ? done / total : 0; const C = 2 * Math.PI * 24;
-  const mins = s.startedAt ? Math.round(((s.finishedAt || Date.now()) - s.startedAt) / 60000) : 0;
+  const mins = sessionMinutes(s); const showTime = sessionHasWork(s);
   return `<div class="card summary" id="summary">
     <div class="ring"><svg viewBox="0 0 58 58"><circle cx="29" cy="29" r="24" stroke="#262630" stroke-width="6" fill="none"/><circle cx="29" cy="29" r="24" stroke="var(--accent)" stroke-width="6" fill="none" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}" style="transition:stroke-dashoffset .6s cubic-bezier(.2,1,.3,1)"/></svg><div class="lbl">${Math.round(pct * 100)}%</div></div>
-    <div class="stat-row grow"><div class="stat"><b>${done}/${total}</b><span>Sets</span></div><div class="stat"><b>${fmtInt(vol)}</b><span>Volume lb</span></div><div class="stat"><b>${s.startedAt ? mins + 'm' : prs}</b><span>${s.startedAt ? 'Time' : 'PRs'}</span></div></div></div>`;
+    <div class="stat-row grow"><div class="stat"><b>${done}/${total}</b><span>Sets</span></div><div class="stat"><b>${fmtInt(vol)}</b><span>Volume lb</span></div><button class="stat" ${showTime ? 'data-dur style="text-align:left"' : ''}><b>${showTime ? fmtMins(mins) : prs}</b><span>${showTime ? (mins == null ? 'Set time ✎' : 'Time ✎') : 'PRs'}</span></button></div></div>`;
 }
 
 function exCard(s, row, idx) {
@@ -307,6 +309,7 @@ $('#view').addEventListener('click', (e) => {
   if (dayBtn) { haptic(8); ui.dayId = dayBtn.dataset.day || null; render(); return; }
   if (e.target.closest('#finish')) return finishWorkout();
   if (e.target.closest('#addtoday')) return addToToday();
+  if (e.target.closest('[data-dur]')) return editDuration(currentSession(), render);
   const act = e.target.closest('[data-act]'); if (!act) return;
   const card = act.closest('[data-ex]'); const exId = card.dataset.ex;
   const s = currentSession(); const entry = s.entries.find((x) => x.exId === exId);
@@ -397,19 +400,43 @@ function finishWorkout() {
   const s = currentSession();
   if (!sessionHasWork(s)) { toast('Log at least one set first'); return; }
   if (!s.finishedAt) s.finishedAt = Date.now();
+  if (!s.startedAt) { const ts = s.entries.flatMap((e) => e.sets.filter((x) => x.done && x.ts).map((x) => x.ts)); if (ts.length) s.startedAt = Math.min(...ts); }
   save(true); keepAwake(false); stopTimer();
   const sets = s.entries.reduce((a, e) => a + workingSets(e).length, 0);
   const vol = s.entries.reduce((a, e) => a + workingSets(e).reduce((b, x) => b + x.w * x.r * (ex(e.exId)?.perSide ? 2 : 1), 0), 0);
   const prs = s.entries.flatMap((e) => e.sets.filter((x) => x.done && x.pr).map((x) => `${ex(e.exId).name}: ${fmtW(x.w)}×${x.r}`));
-  const mins = Math.max(1, Math.round((s.finishedAt - s.startedAt) / 60000));
+  const mins = sessionMinutes(s);
   openSheet(`${sheetHead('Workout complete 💪', `${esc(day(s.dayId)?.name || '')} · ${fmtDate(s.date, { weekday: 'long', month: 'short', day: 'numeric' })}`)}
     <div class="card" style="background:var(--card-2)"><div class="stat-row" style="justify-content:space-around;text-align:center">
-      <div class="stat"><b>${mins}m</b><span>Duration</span></div><div class="stat"><b>${sets}</b><span>Working sets</span></div><div class="stat"><b>${fmtInt(vol)}</b><span>Volume lb</span></div><div class="stat"><b>${prs.length}</b><span>PRs</span></div></div></div>
+      <button class="stat" data-dur><b>${fmtMins(mins)}</b><span>${mins == null ? 'Set time ✎' : 'Time ✎'}</span></button><div class="stat"><b>${sets}</b><span>Working sets</span></div><div class="stat"><b>${fmtInt(vol)}</b><span>Volume lb</span></div><div class="stat"><b>${prs.length}</b><span>PRs</span></div></div></div>
     ${prs.length ? `<div class="section-title">Personal records</div><div class="card">${prs.map((p) => `<div style="padding:6px 0;font-weight:700">🏆 ${esc(p)}</div>`).join('')}</div>` : ''}
     <p class="muted small" style="text-align:center">Saved on this device. Eat big, sleep 8 hours.</p>
-    <button class="btn" data-close>Done</button>`);
-  confetti(innerWidth / 2, innerHeight / 3);
+    <button class="btn" data-close>Done</button>`, (sh, close) => {
+    $('[data-dur]', sh).onclick = () => { close(); setTimeout(() => editDuration(s, () => finishWorkout()), 240); };
+  });
+  if (!s.celebrated) { s.celebrated = true; save(); confetti(innerWidth / 2, innerHeight / 3); }
   render();
+}
+
+/** Manually set how long a workout took. durationMin = null means "work it out from the set times". */
+function editDuration(s, after) {
+  const cur = sessionMinutes(s);
+  const h = cur == null ? '' : Math.floor(cur / 60), m = cur == null ? '' : cur % 60;
+  openSheet(`${sheetHead('Workout length', `${esc(day(s.dayId)?.name || 'Workout')} · ${fmtDate(s.date, { weekday: 'short', month: 'short', day: 'numeric' })}`)}
+    <div class="chips" style="margin:0 0 14px">${[45, 60, 75, 90, 105, 120].map((x) => `<button class="chip" data-q="${x}" style="font-size:14px;padding:9px 14px">${fmtMins(x)}</button>`).join('')}</div>
+    <div class="grid2"><label class="field"><span>Hours</span><input class="input" id="du-h" inputmode="numeric" value="${h}" placeholder="1"></label>
+      <label class="field"><span>Minutes</span><input class="input" id="du-m" inputmode="numeric" value="${m}" placeholder="10"></label></div>
+    <button class="btn" id="du-save">Save</button>
+    ${s.durationMin != null ? '<div class="spacer"></div><button class="btn secondary sm" id="du-auto">Use the automatic time</button>' : ''}`,
+  (sh, close) => {
+    $$('[data-q]', sh).forEach((b) => b.onclick = () => { const x = +b.dataset.q; $('#du-h', sh).value = Math.floor(x / 60); $('#du-m', sh).value = x % 60; });
+    $('#du-save', sh).onclick = () => {
+      const total = (+$('#du-h', sh).value || 0) * 60 + (+$('#du-m', sh).value || 0);
+      if (total < 1 || total > 600) { toast('Enter a time between 1 minute and 10 hours'); return; }
+      s.durationMin = total; save(true); close(); toast(`Saved · ${fmtMins(total)}`); setTimeout(after, 240);
+    };
+    $('#du-auto', sh)?.addEventListener('click', () => { s.durationMin = null; save(true); close(); setTimeout(after, 240); });
+  });
 }
 
 // ================================================================= TODAY: swap / add / remove / next target
@@ -656,6 +683,7 @@ function openSessionDetail(id) {
   const body = () => s.entries.filter((e) => doneSets(e).length && ex(e.exId)).map((e) => `<div class="hs-ex"><b>${esc(ex(e.exId).name)}</b>${e.sub ? ` <span class="muted small">in place of ${esc(ex(e.sub)?.name || '')}</span>` : ''}
     <div class="hs-sets">${e.sets.map((y, i) => y.done ? `<button class="pill ${y.warmup ? 'wu' : ''}" data-del="${e.exId}:${i}">${y.warmup ? 'W ' : ''}${fmtW(y.w)}×${y.r}${y.pr ? ' 🏆' : ''}</button>` : '').join('')}</div></div>`).join('');
   openSheet(`${sheetHead(esc(day(s.dayId)?.name || 'Workout'), fmtDate(s.date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}
+    <button class="list-row card" id="sdur" style="margin-bottom:12px"><div class="grow"><div class="s">Workout length</div><div class="t">${fmtMins(sessionMinutes(s))}</div></div><span class="muted small">Edit ✎</span></button>
     <div class="card" id="sbody">${body()}</div><p class="muted small">Tap a set to delete it.</p>
     <button class="btn danger sm" id="delsess">Delete this workout</button>`,
   (sh, close) => {
@@ -667,6 +695,7 @@ function openSessionDetail(id) {
         entry.sets.splice(+i, 1); save(true); $('#sbody', sh).innerHTML = body(); render();
       });
     });
+    $('#sdur', sh).onclick = () => { close(); setTimeout(() => editDuration(s, () => openSessionDetail(id)), 240); };
     $('#delsess', sh).onclick = () => confirmSheet('Delete workout?', 'This removes every set in this session.', 'Delete', () => {
       state.sessions = state.sessions.filter((x) => x.id !== id); save(true); close(); render();
     });
@@ -702,9 +731,11 @@ function renderBody() {
     <div class="card"><div class="stat-row" style="margin-bottom:12px"><div class="stat"><b>${cur ? cur.avg.toFixed(1) : '–'}</b><span>7-day avg</span></div>
       <div class="stat"><b>${rate == null ? '–' : (rate >= 0 ? '+' : '') + rate.toFixed(2)}</b><span>lb / week</span></div><div class="stat"><b>${list.length}</b><span>Entries</span></div></div>
       ${rateBadge}<div class="spacer"></div><div id="bwchart"></div></div>
-    <div class="section-title">Daily targets <button class="chip" id="editmac">Edit</button></div>
-    <div class="card"><div class="macros"><div><b>${fmtInt(n.cal)}</b><span>Cal</span></div><div><b>${n.p}g</b><span>Protein</span></div><div><b>${n.c}g</b><span>Carbs</span></div><div><b>${n.f}g</b><span>Fat</span></div></div>
-      <p class="muted small" style="margin:10px 0 0">Protein ${(n.p / (cur?.avg || lastW)).toFixed(2)} g/lb bodyweight · macros total ${fmtInt(n.p * 4 + n.c * 4 + n.f * 9)} cal.</p></div>
+    <div class="section-title">Today's fuel <button class="chip" id="editmac">Targets</button></div>
+    ${(() => { const ft = nut.status(today()).t; const pc = (v, t) => Math.min(100, t ? v / t * 100 : 0); return `<button class="card fuel-mini" id="gofood">
+      <div class="row"><b class="grow">${fmtInt(ft.cal)} <span class="muted" style="font-weight:600">/ ${fmtInt(n.cal)} cal</span></b><span class="chip on">Log food →</span></div>
+      <div class="cal-bar sm"><div class="fill" style="width:${pc(ft.cal, n.cal)}%"></div></div>
+      <div class="macros">${[['p', 'Protein'], ['c', 'Carbs'], ['f', 'Fat']].map(([k, l]) => `<div><b>${Math.round(ft[k])}/${n[k]}g</b><span>${l}</span></div>`).join('')}<div><b>${(n.p / (cur?.avg || lastW)).toFixed(2)}</b><span>g P / lb</span></div></div></button>`; })()}
     ${list.length ? `<div class="section-title">Recent</div><div class="card flat">${roll.slice().reverse().slice(0, 21).map((p) => `<div class="list-row"><div class="grow"><div class="t">${fmtW(p.w)} lb</div><div class="s">${fmtDate(p.date, { weekday: 'short', month: 'short', day: 'numeric' })} · avg ${p.avg.toFixed(1)}</div></div><button class="mini-btn del" data-bwdel="${p.date}" aria-label="Delete entry">${I.trash}</button></div>`).join('')}</div>` : ''}`;
   mountLineChart($('#bwchart'), {
     empty: 'Log a few weigh-ins to see your trend.', minPad: 1,
@@ -731,24 +762,242 @@ $('#view').addEventListener('click', (e) => {
   if (del) return confirmSheet('Delete weigh-in?', fmtDate(del.dataset.bwdel, { weekday: 'long', month: 'short', day: 'numeric' }), 'Delete', () => {
     state.bodyweight = state.bodyweight.filter((p) => p.date !== del.dataset.bwdel); save(true); renderBody();
   });
-  if (e.target.closest('#editmac')) {
-    const n = state.settings.nutrition;
-    openSheet(`${sheetHead('Daily targets')}<div class="grid2">
-      <label class="field"><span>Calories</span><input class="input" id="m-cal" inputmode="numeric" value="${n.cal}"></label>
-      <label class="field"><span>Protein g</span><input class="input" id="m-p" inputmode="numeric" value="${n.p}"></label>
-      <label class="field"><span>Carbs g</span><input class="input" id="m-c" inputmode="numeric" value="${n.c}"></label>
-      <label class="field"><span>Fat g</span><input class="input" id="m-f" inputmode="numeric" value="${n.f}"></label></div>
-      <div class="grid2"><label class="field"><span>Target gain min lb/wk</span><input class="input" id="g-lo" inputmode="decimal" value="${state.settings.gainTarget[0]}"></label>
-      <label class="field"><span>Target gain max lb/wk</span><input class="input" id="g-hi" inputmode="decimal" value="${state.settings.gainTarget[1]}"></label></div>
-      <button class="btn" id="msave">Save</button>`, (sh, close) => {
-      $('#msave', sh).onclick = () => {
-        state.settings.nutrition = { cal: +$('#m-cal', sh).value || 0, p: +$('#m-p', sh).value || 0, c: +$('#m-c', sh).value || 0, f: +$('#m-f', sh).value || 0 };
-        state.settings.gainTarget = [+$('#g-lo', sh).value || 0.5, +$('#g-hi', sh).value || 1];
-        save(true); close(); renderBody();
-      };
-    });
-  }
+  if (e.target.closest('#editmac')) return openTargets(renderBody);
+  if (e.target.closest('#gofood')) { ui.foodDate = today(); return setTab('food'); }
 });
+
+// ================================================================= FOOD
+const MACROS = [
+  { k: 'p', name: 'Protein', color: '#338CED' },
+  { k: 'c', name: 'Carbs', color: '#00A888' },
+  { k: 'f', name: 'Fat', color: '#D28E05' },
+];
+const r0 = (n) => Math.round(n);
+const fmtQty = (q) => (q === 0.5 ? '½' : q === 0.25 ? '¼' : q === 0.75 ? '¾' : q === 1.5 ? '1½' : String(Math.round(q * 100) / 100));
+
+function renderFood() {
+  ui.foodDate ||= today();
+  const date = ui.foodDate, isToday = date === today();
+  const g = nut.targets(), st = nut.status(date), t = st.t;
+  const prog = nut.progress(), calS = nut.streak('calHit'), pS = nut.streak('pHit');
+  const pct = g.cal ? t.cal / g.cal : 0;
+  const left = g.cal - t.cal;
+  const heroMsg = !st.n ? 'Nothing logged yet — let’s eat.' : st.calHit ? (left > 0 ? `Goal hit! ${fmtInt(left)} cal of wiggle room` : `Goal hit! +${fmtInt(-left)} over`) : left > 0 ? `${fmtInt(left)} cal to go` : `${fmtInt(-left)} over target`;
+  // week strip (Mon–Sun containing the selected date)
+  const ws = weekStart(date);
+  const week = Array.from({ length: 7 }, (_, i) => addDays(ws, i)).map((d) => {
+    const s = nut.status(d), p = g.cal ? Math.min(1, s.t.cal / g.cal) : 0, C = 2 * Math.PI * 15;
+    return `<button class="wk-day ${d === date ? 'sel' : ''} ${d > today() ? 'future' : ''}" data-fd="${d}">
+      <span>${WD[parseYmd(d).getDay()][0]}</span>
+      <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" class="trk"/><circle cx="18" cy="18" r="15" class="fil ${s.calHit ? 'hit' : ''}" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - p)}"/>${s.calHit ? '<text x="18" y="22.5" text-anchor="middle">✓</text>' : ''}</svg>
+      <i class="${s.pHit ? 'on' : ''}"></i></button>`;
+  }).join('');
+  const goal = (on, icon, label, xp) => `<div class="goal ${on ? 'on' : ''}"><span class="gi">${icon}</span><span class="grow">${label}</span><b>${on ? `+${xp} XP` : `${xp} XP`}</b></div>`;
+  const meals = MEALS.map((m) => {
+    const items = nut.dayLog(date).filter((e) => e.meal === m.id); const mt = nut.totals(date, m.id);
+    const yItems = nut.dayLog(addDays(date, -1)).filter((e) => e.meal === m.id);
+    return `<div class="card meal"><div class="meal-h"><span class="mi">${m.icon}</span><b class="grow">${m.name}</b><span class="muted small">${items.length ? `${fmtInt(mt.cal)} cal · ${r0(mt.p)}g P` : ''}</span></div>
+      ${items.map((e) => { const x = nut.entryTotals(e); return `<button class="food-row" data-fe="${e.id}"><div class="grow"><div class="fn">${esc(e.name)}</div><div class="fs">${fmtQty(e.qty)} × ${esc(e.serving)} · ${r0(x.p)}P ${r0(x.c)}C ${r0(x.f)}F</div></div><b>${fmtInt(x.cal)}</b></button>`; }).join('')}
+      <div class="meal-actions"><button class="ghost" data-fadd="${m.id}">+ Add food</button>${!items.length && yItems.length ? `<button class="ghost" data-fcopy="${m.id}" style="flex:none;padding:0 12px">↻ Yesterday</button>` : ''}</div></div>`;
+  }).join('');
+  const lvlC = 2 * Math.PI * 20;
+  $('#view').innerHTML = `
+    <div class="hdr"><div><div class="eyebrow">${isToday ? 'Today' : fmtDate(date, { weekday: 'long' })} · ${fmtDate(date)}</div><h1>Fuel</h1></div>
+      <button class="lvl" id="lvl" aria-label="Level ${prog.level}, view achievements"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" class="trk"/><circle cx="24" cy="24" r="20" class="fil" stroke-dasharray="${lvlC}" stroke-dashoffset="${lvlC * (1 - prog.into / prog.span)}"/></svg><b>${prog.level}</b><span>${prog.title}</span></button></div>
+    <div class="week">${week}</div>
+    <div class="card hero ${st.calHit ? 'won' : ''}">
+      <div class="row" style="align-items:flex-end"><div class="grow"><div class="k">Calories</div><div class="big"><b>${fmtInt(t.cal)}</b><span> / ${fmtInt(g.cal)}</span></div></div>
+        <button class="chip" id="fgoals">Targets</button></div>
+      <div class="cal-bar"><div class="fill" style="width:${Math.min(100, pct * 100)}%"></div><div class="notch" style="left:95%"></div></div>
+      <div class="hero-msg">${heroMsg}</div>
+      <div class="macro-bars">${MACROS.map((m) => { const v = t[m.k], tg = g[m.k]; const p = tg ? Math.min(1, v / tg) : 0; return `<div class="mb"><div class="row"><span class="dot" style="background:${m.color}"></span><span class="grow">${m.name}</span><b>${r0(v)}</b><span class="muted">/${tg}g</span></div><div class="bar"><div style="width:${p * 100}%;background:${m.color}"></div></div></div>`; }).join('')}</div>
+    </div>
+    <div class="card goals">
+      ${goal(st.calHit, '🔥', 'Hit calories (95–115%)', nut.XP.cal)}
+      ${goal(st.pHit, '💪', `Hit protein (${g.p}g)`, nut.XP.p)}
+      ${goal(st.dialed, '🎯', 'All macros within 10%', nut.XP.dialed)}
+      <div class="streaks"><div><b>🔥 ${calS.n}</b><span>calorie streak${calS.alive && !calS.today && isToday ? ' · hit today to keep it' : ''}</span></div><div><b>💪 ${pS.n}</b><span>protein streak</span></div></div>
+    </div>
+    ${meals}
+    <p class="muted small" style="text-align:center">Food values are typical averages — check your labels and add your own foods for exact numbers.</p>`;
+}
+
+$('#view').addEventListener('click', (e) => {
+  if (ui.tab !== 'food') return;
+  const d = e.target.closest('[data-fd]'); if (d) { if (d.dataset.fd <= today()) { ui.foodDate = d.dataset.fd; haptic(6); renderFood(); } return; }
+  if (e.target.closest('#lvl')) return openAchievements();
+  if (e.target.closest('#fgoals')) return openTargets(renderFood);
+  const add = e.target.closest('[data-fadd]'); if (add) return openFoodSearch(add.dataset.fadd);
+  const cp = e.target.closest('[data-fcopy]');
+  if (cp) { const before = snapshot(); const n = nut.copyMeal(addDays(ui.foodDate, -1), ui.foodDate, cp.dataset.fcopy); save(true); renderFood(); celebrate(before); toast(`Copied ${n} item${n === 1 ? '' : 's'} from yesterday`); return; }
+  const fe = e.target.closest('[data-fe]'); if (fe) return openEntryEditor(fe.dataset.fe);
+});
+
+/** Before/after comparison so adding food can celebrate goals, level-ups and badges. */
+function snapshot() { const p = nut.progress(); return { st: nut.status(ui.foodDate), level: p.level, badges: nut.unlockedBadges(p) }; }
+function celebrate(before) {
+  const p = nut.progress(); const st = nut.status(ui.foodDate); const msgs = [];
+  if (!before.st.calHit && st.calHit) msgs.push(`🔥 Calorie goal hit! +${nut.XP.cal} XP`);
+  if (!before.st.pHit && st.pHit) msgs.push(`💪 Protein goal hit! +${nut.XP.p} XP`);
+  if (!before.st.dialed && st.dialed) msgs.push(`🎯 Macros dialed in! +${nut.XP.dialed} XP`);
+  if (p.level > before.level) msgs.push(`⬆️ Level up! Lv ${p.level} · ${p.title}`);
+  for (const b of nut.BADGES) if (b.test(p) && !before.badges.includes(b.id)) msgs.push(`${b.icon} Badge unlocked: ${b.name}`);
+  if (msgs.length) {
+    haptic(30);
+    msgs.forEach((m, i) => setTimeout(() => toast(m, 'pr', 3200), i * 700));
+    const bar = $('.cal-bar'); const r = bar?.getBoundingClientRect();
+    confetti(r ? r.left + r.width * 0.8 : innerWidth / 2, r ? r.top : innerHeight / 3);
+  }
+}
+
+function foodRow(fd) {
+  const fav = nut.food().favorites.includes(fd.id);
+  return `<button class="list-row" data-pf="${esc(fd.id)}" data-name="${esc(fd.name.toLowerCase())}"><div class="grow"><div class="t">${fav ? '★ ' : ''}${esc(fd.name)}</div><div class="s">${esc(fd.serving)} · ${fmtInt(fd.cal)} cal · ${r0(fd.p)}P ${r0(fd.c)}C ${r0(fd.f)}F</div></div>${I.plus.replace('<svg', '<svg class="chev"')}</button>`;
+}
+
+function openFoodSearch(meal) {
+  const F = nut.food();
+  const lists = {
+    recent: F.recent.map(nut.findFood).filter(Boolean),
+    favorites: F.favorites.map(nut.findFood).filter(Boolean),
+    mine: F.custom,
+    all: nut.allFoods(),
+  };
+  const start = lists.recent.length ? 'recent' : 'all';
+  const mealName = MEALS.find((m) => m.id === meal).name;
+  openSheet(`${sheetHead(`Add to ${mealName}`)}
+    <input class="input" id="fq" placeholder="Search ${nut.allFoods().length} foods" autocomplete="off">
+    <div class="seg" id="ftabs">${[['recent', 'Recent'], ['favorites', '★ Saved'], ['mine', 'My foods'], ['all', 'All']].map(([k, l]) => `<button data-ft="${k}" class="${k === start ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="btn-row" style="margin:8px 0 10px"><button class="btn secondary sm" id="fquick">⚡ Quick add</button><button class="btn secondary sm" id="fnew">＋ New food</button></div>
+    <div class="card flat" id="flist"></div>`,
+  (sh, close) => {
+    let tab = start;
+    const draw = () => {
+      const q = $('#fq', sh).value.trim().toLowerCase();
+      const src = q ? lists.all : lists[tab];
+      const words = q.split(/\s+/).filter(Boolean);
+      const items = src.filter((fd) => words.every((w) => fd.name.toLowerCase().includes(w)));
+      $('#flist', sh).innerHTML = items.length ? items.slice(0, 80).map(foodRow).join('')
+        : `<div class="empty">${q ? `No match for “${esc(q)}”.<br>Tap <b style="display:inline">＋ New food</b> to add it from the label.` : tab === 'recent' ? 'Foods you log show up here.' : tab === 'favorites' ? 'Tap ☆ on a food to save it here.' : 'Foods you create show up here.'}</div>`;
+    };
+    draw();
+    $('#fq', sh).addEventListener('input', draw);
+    $('#ftabs', sh).addEventListener('click', (ev) => { const b = ev.target.closest('[data-ft]'); if (!b) return; tab = b.dataset.ft; $$('#ftabs button', sh).forEach((x) => x.classList.toggle('on', x === b)); $('#fq', sh).value = ''; draw(); });
+    $('#flist', sh).addEventListener('click', (ev) => { const b = ev.target.closest('[data-pf]'); if (!b) return; close(); setTimeout(() => openServing(nut.findFood(b.dataset.pf), meal), 240); });
+    $('#fquick', sh).onclick = () => { close(); setTimeout(() => openFoodForm(meal, true), 240); };
+    $('#fnew', sh).onclick = () => { close(); setTimeout(() => openFoodForm(meal, false, $('#fq', sh).value.trim()), 240); };
+  });
+}
+
+/** Pick servings + meal for a food (new entry), or edit an existing entry. */
+function openServing(fd, meal, entry = null) {
+  let qty = entry ? entry.qty : 1; let ml = entry ? entry.meal : meal;
+  const base = entry || fd;
+  const favId = fd?.id;
+  openSheet(`${sheetHead(esc(base.name), esc(base.serving))}
+    <div class="srv"><button class="step" data-q="-0.5">−</button><input class="num-in grow" id="sq" inputmode="decimal" value="${fmtQty(qty) === '½' ? 0.5 : qty}"><button class="step" data-q="0.5">+</button></div>
+    <div class="chips" style="justify-content:center;margin:10px 0 4px">${[0.5, 1, 1.5, 2, 3].map((x) => `<button class="chip" data-qs="${x}">${fmtQty(x)}×</button>`).join('')}</div>
+    <div class="preview" id="sprev"></div>
+    <div class="seg" id="smeal">${MEALS.map((m) => `<button data-m="${m.id}" class="${m.id === ml ? 'on' : ''}">${m.icon}</button>`).join('')}</div>
+    <div class="muted small" id="smname" style="text-align:center;margin-bottom:12px"></div>
+    <button class="btn" id="sadd">${entry ? 'Save' : 'Add to log'}</button>
+    ${favId ? `<div class="spacer"></div><button class="btn secondary sm" id="sfav">${nut.food().favorites.includes(favId) ? '★ Saved to favorites' : '☆ Save to favorites'}</button>` : ''}
+    ${entry ? '<div class="spacer"></div><button class="btn danger sm" id="sdel">Remove from log</button>' : ''}`,
+  (sh, close) => {
+    const upd = () => {
+      const x = { cal: base.cal * qty, p: base.p * qty, c: base.c * qty, f: base.f * qty };
+      $('#sprev', sh).innerHTML = `<div><b>${fmtInt(x.cal)}</b><span>cal</span></div>${MACROS.map((m) => `<div><b style="color:${m.color}">${r0(x[m.k])}g</b><span>${m.name}</span></div>`).join('')}`;
+      $('#smname', sh).textContent = MEALS.find((m) => m.id === ml).name;
+    };
+    const setQ = (q) => { qty = Math.max(0.25, Math.round(q * 100) / 100); $('#sq', sh).value = qty; upd(); };
+    upd();
+    $$('[data-q]', sh).forEach((b) => b.onclick = () => { setQ(qty + +b.dataset.q); haptic(6); });
+    $$('[data-qs]', sh).forEach((b) => b.onclick = () => { setQ(+b.dataset.qs); haptic(6); });
+    $('#sq', sh).addEventListener('input', (ev) => { const v = parseFloat(ev.target.value.replace(',', '.')); if (v > 0) { qty = v; upd(); } });
+    $('#smeal', sh).addEventListener('click', (ev) => { const b = ev.target.closest('[data-m]'); if (!b) return; ml = b.dataset.m; $$('#smeal button', sh).forEach((x) => x.classList.toggle('on', x === b)); upd(); });
+    $('#sfav', sh)?.addEventListener('click', (ev) => { const on = nut.toggleFavorite(favId); ev.target.textContent = on ? '★ Saved to favorites' : '☆ Save to favorites'; save(true); haptic(8); });
+    $('#sadd', sh).onclick = () => {
+      const before = snapshot();
+      if (entry) { entry.qty = qty; entry.meal = ml; } else nut.addEntry(ui.foodDate, fd, qty, ml);
+      save(true); close(); haptic(14); renderFood();
+      if (!entry) toast(`+ ${esc(fd.name)} · ${fmtInt(fd.cal * qty)} cal`);
+      celebrate(before);
+    };
+    $('#sdel', sh)?.addEventListener('click', () => { nut.removeEntry(ui.foodDate, entry.id); save(true); close(); renderFood(); toast('Removed'); });
+  });
+}
+
+function openEntryEditor(id) {
+  const entry = nut.dayLog(ui.foodDate).find((e) => e.id === id); if (!entry) return;
+  openServing(entry.foodId ? nut.findFood(entry.foodId) || null : null, entry.meal, entry);
+}
+
+/** Quick add (just numbers) or create a reusable food from a nutrition label. */
+function openFoodForm(meal, quick, name = '') {
+  openSheet(`${sheetHead(quick ? 'Quick add' : 'New food', quick ? 'Log numbers without saving a food' : 'Saved to My foods so you can reuse it')}
+    <label class="field"><span>Name${quick ? ' (optional)' : ''}</span><input class="input" id="ff-name" value="${esc(name)}" placeholder="${quick ? 'Quick add' : 'e.g. Costco rotisserie chicken'}"></label>
+    ${quick ? '' : '<label class="field"><span>Serving size</span><input class="input" id="ff-srv" placeholder="e.g. 1 cup, 2 oz, 1 bar"></label>'}
+    <div class="grid2"><label class="field"><span>Protein g</span><input class="input" id="ff-p" inputmode="decimal"></label>
+      <label class="field"><span>Carbs g</span><input class="input" id="ff-c" inputmode="decimal"></label>
+      <label class="field"><span>Fat g</span><input class="input" id="ff-f" inputmode="decimal"></label>
+      <label class="field"><span>Calories</span><input class="input" id="ff-cal" inputmode="decimal" placeholder="auto"></label></div>
+    <p class="muted small" style="margin-top:-4px">Leave calories blank to work them out from the macros (4/4/9 per gram).</p>
+    <button class="btn" id="ff-save">${quick ? 'Add to log' : 'Save & choose servings'}</button>`,
+  (sh, close) => {
+    const v = (id) => parseFloat(($(id, sh).value || '').replace(',', '.')) || 0;
+    const auto = () => { $('#ff-cal', sh).placeholder = `auto · ${fmtInt(v('#ff-p') * 4 + v('#ff-c') * 4 + v('#ff-f') * 9)}`; };
+    ['#ff-p', '#ff-c', '#ff-f'].forEach((id) => $(id, sh).addEventListener('input', auto));
+    $('#ff-save', sh).onclick = () => {
+      const p = v('#ff-p'), c = v('#ff-c'), f = v('#ff-f'); const cal = v('#ff-cal') || Math.round(p * 4 + c * 4 + f * 9);
+      const nm = $('#ff-name', sh).value.trim();
+      if (!cal) { toast('Enter calories or macros'); return; }
+      if (!quick && !nm) { toast('Give the food a name'); return; }
+      if (quick) {
+        const before = snapshot();
+        nut.addEntry(ui.foodDate, { name: nm || 'Quick add', serving: 'quick add', cal, p, c, f }, 1, meal);
+        save(true); close(); renderFood(); toast(`+ ${fmtInt(cal)} cal`); celebrate(before);
+      } else {
+        const fd = nut.saveCustomFood({ name: nm, serving: $('#ff-srv', sh).value.trim() || '1 serving', cal, p, c, f });
+        save(true); close(); setTimeout(() => openServing(fd, meal), 240);
+      }
+    };
+  });
+}
+
+function openAchievements() {
+  const p = nut.progress(); const got = nut.unlockedBadges(p);
+  const calS = nut.streak('calHit'), pS = nut.streak('pHit');
+  openSheet(`${sheetHead(`Level ${p.level} · ${p.title}`, `${fmtInt(p.xp)} XP total · ${fmtInt(p.span - p.into)} XP to level ${p.level + 1}`)}
+    <div class="xpbar"><div style="width:${(p.into / p.span) * 100}%"></div></div>
+    <div class="stat-row" style="justify-content:space-around;text-align:center;margin:16px 0">
+      <div class="stat"><b>🔥 ${calS.n}</b><span>Calorie streak</span></div><div class="stat"><b>💪 ${pS.n}</b><span>Protein streak</span></div><div class="stat"><b>${p.bestCal}</b><span>Best streak</span></div></div>
+    <div class="section-title">Badges · ${got.length}/${nut.BADGES.length}</div>
+    <div class="badges">${nut.BADGES.map((b) => `<div class="bdg ${got.includes(b.id) ? 'on' : ''}"><div class="bi">${b.icon}</div><b>${b.name}</b><span>${b.desc}</span></div>`).join('')}</div>
+    <div class="section-title">How to earn XP</div>
+    <div class="card small" style="line-height:1.7">
+      +${nut.XP.log} XP per food logged (up to ${nut.XP.logCap}/day)<br>
+      +${nut.XP.cal} XP for hitting calories, plus +${nut.XP.streakPerDay} per day of streak (up to +${nut.XP.streakCap})<br>
+      +${nut.XP.p} XP for hitting protein<br>
+      +${nut.XP.dialed} XP when all three macros land within 10%</div>`);
+}
+
+function openTargets(after) {
+  const n = state.settings.nutrition;
+  openSheet(`${sheetHead('Daily targets')}<div class="grid2">
+    <label class="field"><span>Calories</span><input class="input" id="m-cal" inputmode="numeric" value="${n.cal}"></label>
+    <label class="field"><span>Protein g</span><input class="input" id="m-p" inputmode="numeric" value="${n.p}"></label>
+    <label class="field"><span>Carbs g</span><input class="input" id="m-c" inputmode="numeric" value="${n.c}"></label>
+    <label class="field"><span>Fat g</span><input class="input" id="m-f" inputmode="numeric" value="${n.f}"></label></div>
+    <div class="grid2"><label class="field"><span>Target gain min lb/wk</span><input class="input" id="g-lo" inputmode="decimal" value="${state.settings.gainTarget[0]}"></label>
+    <label class="field"><span>Target gain max lb/wk</span><input class="input" id="g-hi" inputmode="decimal" value="${state.settings.gainTarget[1]}"></label></div>
+    <button class="btn" id="msave">Save</button>`, (sh, close) => {
+    $('#msave', sh).onclick = () => {
+      state.settings.nutrition = { cal: +$('#m-cal', sh).value || 0, p: +$('#m-p', sh).value || 0, c: +$('#m-c', sh).value || 0, f: +$('#m-f', sh).value || 0 };
+      state.settings.gainTarget = [+$('#g-lo', sh).value || 0.5, +$('#g-hi', sh).value || 1];
+      save(true); close(); after();
+    };
+  });
+}
 
 // ================================================================= PLAN
 function renderPlan() {
@@ -939,7 +1188,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 const startTab = new URLSearchParams(location.search).get('tab');
-setTab(['today', 'history', 'body', 'plan'].includes(startTab) ? startTab : 'today');
+setTab(['today', 'history', 'food', 'body', 'plan'].includes(startTab) ? startTab : 'today');
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').then((reg) => {

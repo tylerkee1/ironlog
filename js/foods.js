@@ -1,0 +1,123 @@
+// Built-in food list: typical values per serving (USDA-style averages and common labels).
+// Brands vary, so check the label and add a custom food when yours differs.
+// [id, name, serving, calories, protein g, carbs g, fat g, category]
+const RAW = [
+  // Protein
+  ['chicken-breast', 'Chicken breast, cooked', '4 oz (112 g)', 185, 35, 0, 4, 'Protein'],
+  ['chicken-thigh', 'Chicken thigh, cooked, skinless', '4 oz (112 g)', 200, 28, 0, 9, 'Protein'],
+  ['ground-beef-90', 'Ground beef 90/10, cooked', '4 oz (112 g)', 245, 29, 0, 13, 'Protein'],
+  ['ground-beef-80', 'Ground beef 80/20, cooked', '4 oz (112 g)', 285, 29, 0, 18, 'Protein'],
+  ['ground-turkey', 'Ground turkey 93/7, cooked', '4 oz (112 g)', 200, 27, 0, 10, 'Protein'],
+  ['sirloin', 'Sirloin steak, cooked', '4 oz (112 g)', 230, 32, 0, 11, 'Protein'],
+  ['salmon', 'Salmon, cooked', '4 oz (112 g)', 230, 25, 0, 14, 'Protein'],
+  ['tilapia', 'Tilapia / white fish, cooked', '4 oz (112 g)', 145, 29, 0, 3, 'Protein'],
+  ['tuna-can', 'Tuna, canned in water, drained', '1 can (4 oz)', 120, 26, 0, 1, 'Protein'],
+  ['shrimp', 'Shrimp, cooked', '4 oz (112 g)', 112, 27, 0, 0.5, 'Protein'],
+  ['egg', 'Egg, large', '1 egg', 72, 6.3, 0.4, 4.8, 'Protein'],
+  ['egg-whites', 'Egg whites, liquid', '½ cup', 60, 13, 1, 0, 'Protein'],
+  ['bacon', 'Bacon, cooked', '2 slices', 86, 6, 0, 7, 'Protein'],
+  ['deli-turkey', 'Deli turkey', '2 oz', 60, 10, 2, 1, 'Protein'],
+  ['whey', 'Whey protein', '1 scoop (31 g)', 120, 24, 3, 1.5, 'Protein'],
+  ['casein', 'Casein protein', '1 scoop', 120, 24, 3, 1, 'Protein'],
+  ['premier', 'Premier Protein shake', '1 bottle (11 oz)', 160, 30, 5, 3, 'Protein'],
+  ['core-power', 'Fairlife Core Power 26g', '1 bottle (14 oz)', 170, 26, 8, 4.5, 'Protein'],
+  ['jerky', 'Beef jerky', '1 oz', 80, 12, 6, 1, 'Protein'],
+  ['protein-bar', 'Quest protein bar', '1 bar', 200, 21, 22, 8, 'Protein'],
+
+  // Dairy
+  ['greek-yogurt-0', 'Greek yogurt, nonfat plain', '1 cup (227 g)', 130, 23, 9, 0, 'Dairy'],
+  ['greek-yogurt-2', 'Greek yogurt, 2% plain', '1 cup (227 g)', 160, 23, 7, 5, 'Dairy'],
+  ['cottage-cheese', 'Cottage cheese, 2%', '1 cup', 183, 24, 9.5, 5, 'Dairy'],
+  ['milk-whole', 'Milk, whole', '1 cup', 149, 7.7, 11.7, 8, 'Dairy'],
+  ['milk-2', 'Milk, 2%', '1 cup', 122, 8.1, 11.7, 4.8, 'Dairy'],
+  ['milk-skim', 'Milk, skim', '1 cup', 83, 8.3, 12.2, 0.2, 'Dairy'],
+  ['fairlife-2', 'Fairlife 2% milk', '1 cup', 120, 13, 6, 4.5, 'Dairy'],
+  ['choc-milk', 'Chocolate milk, low-fat', '1 cup', 158, 8, 26, 2.5, 'Dairy'],
+  ['cheddar', 'Cheddar cheese', '1 oz', 114, 6.5, 0.4, 9.4, 'Dairy'],
+  ['mozzarella', 'Mozzarella, part-skim', '1 oz', 72, 6.9, 0.8, 4.5, 'Dairy'],
+  ['american-cheese', 'American cheese', '1 slice', 60, 3, 2, 4.5, 'Dairy'],
+  ['string-cheese', 'String cheese', '1 stick', 80, 7, 1, 6, 'Dairy'],
+
+  // Carbs & grains
+  ['white-rice', 'White rice, cooked', '1 cup', 205, 4.3, 44.5, 0.4, 'Carbs'],
+  ['brown-rice', 'Brown rice, cooked', '1 cup', 216, 5, 45, 1.8, 'Carbs'],
+  ['oats', 'Oats, dry', '½ cup (40 g)', 150, 5, 27, 3, 'Carbs'],
+  ['pasta', 'Pasta, cooked', '1 cup', 221, 8.1, 43.2, 1.3, 'Carbs'],
+  ['quinoa', 'Quinoa, cooked', '1 cup', 222, 8.1, 39.4, 3.6, 'Carbs'],
+  ['white-bread', 'White bread', '1 slice', 75, 2.6, 14, 1, 'Carbs'],
+  ['wheat-bread', 'Whole wheat bread', '1 slice', 80, 4, 14, 1, 'Carbs'],
+  ['daves-bread', "Dave's Killer Bread (21 grain)", '1 slice', 110, 5, 22, 1.5, 'Carbs'],
+  ['bagel', 'Bagel, plain', '1 medium', 280, 11, 55, 1.5, 'Carbs'],
+  ['english-muffin', 'English muffin', '1 muffin', 134, 4.4, 26, 1, 'Carbs'],
+  ['tortilla-flour', 'Flour tortilla, large (10")', '1 tortilla', 220, 6, 36, 5.5, 'Carbs'],
+  ['tortilla-corn', 'Corn tortilla', '1 tortilla', 52, 1.4, 10.7, 0.7, 'Carbs'],
+  ['potato', 'Potato, baked', '1 medium', 161, 4.3, 36.6, 0.2, 'Carbs'],
+  ['sweet-potato', 'Sweet potato, baked', '1 medium', 103, 2.3, 23.6, 0.2, 'Carbs'],
+  ['black-beans', 'Black beans, cooked', '½ cup', 114, 7.6, 20.4, 0.5, 'Carbs'],
+  ['chickpeas', 'Chickpeas, cooked', '½ cup', 134, 7.3, 22.5, 2.1, 'Carbs'],
+  ['cereal', 'Cheerios', '1½ cups (39 g)', 140, 5, 29, 2.5, 'Carbs'],
+  ['granola', 'Granola', '½ cup', 240, 6, 36, 9, 'Carbs'],
+  ['rice-cake', 'Rice cake', '1 cake', 35, 0.7, 7.3, 0.3, 'Carbs'],
+  ['pretzels', 'Pretzels', '1 oz', 108, 2.9, 22.5, 0.8, 'Carbs'],
+  ['chips', 'Potato chips', '1 oz', 152, 2, 15, 10, 'Carbs'],
+  ['honey', 'Honey', '1 tbsp', 64, 0.1, 17.3, 0, 'Carbs'],
+  ['maple', 'Maple syrup', '1 tbsp', 52, 0, 13.4, 0, 'Carbs'],
+  ['jam', 'Jam / jelly', '1 tbsp', 56, 0.1, 13.8, 0, 'Carbs'],
+
+  // Fruit & veg
+  ['banana', 'Banana', '1 medium', 105, 1.3, 27, 0.4, 'Fruit & veg'],
+  ['apple', 'Apple', '1 medium', 95, 0.5, 25, 0.3, 'Fruit & veg'],
+  ['orange', 'Orange', '1 medium', 62, 1.2, 15.4, 0.2, 'Fruit & veg'],
+  ['blueberries', 'Blueberries', '1 cup', 84, 1.1, 21, 0.5, 'Fruit & veg'],
+  ['strawberries', 'Strawberries', '1 cup', 49, 1, 11.7, 0.5, 'Fruit & veg'],
+  ['grapes', 'Grapes', '1 cup', 104, 1.1, 27.3, 0.2, 'Fruit & veg'],
+  ['raisins', 'Raisins', '¼ cup', 123, 1.3, 32.7, 0.2, 'Fruit & veg'],
+  ['dates', 'Medjool date', '1 date', 66, 0.4, 18, 0, 'Fruit & veg'],
+  ['avocado', 'Avocado', '½ avocado', 114, 1.3, 5.9, 10.5, 'Fruit & veg'],
+  ['broccoli', 'Broccoli, cooked', '1 cup', 55, 3.7, 11.2, 0.6, 'Fruit & veg'],
+  ['spinach', 'Spinach, raw', '2 cups', 14, 1.7, 2.2, 0.2, 'Fruit & veg'],
+  ['salad', 'Mixed salad greens', '2 cups', 15, 1, 3, 0, 'Fruit & veg'],
+  ['green-beans', 'Green beans, cooked', '1 cup', 44, 2.4, 9.9, 0.4, 'Fruit & veg'],
+  ['carrots', 'Carrot', '1 medium', 25, 0.6, 5.8, 0.1, 'Fruit & veg'],
+  ['bell-pepper', 'Bell pepper', '1 medium', 31, 1.2, 7.2, 0.4, 'Fruit & veg'],
+
+  // Fats, nuts & extras
+  ['peanut-butter', 'Peanut butter', '2 tbsp', 190, 7, 7, 16, 'Fats & nuts'],
+  ['almond-butter', 'Almond butter', '2 tbsp', 196, 6.7, 6, 17.8, 'Fats & nuts'],
+  ['almonds', 'Almonds', '1 oz (23)', 164, 6, 6.1, 14.2, 'Fats & nuts'],
+  ['peanuts', 'Peanuts', '1 oz', 161, 7.3, 4.6, 14, 'Fats & nuts'],
+  ['cashews', 'Cashews', '1 oz', 157, 5.2, 8.6, 12.4, 'Fats & nuts'],
+  ['walnuts', 'Walnuts', '1 oz', 185, 4.3, 3.9, 18.5, 'Fats & nuts'],
+  ['trail-mix', 'Trail mix', '¼ cup', 173, 5, 17, 11, 'Fats & nuts'],
+  ['olive-oil', 'Olive oil', '1 tbsp', 119, 0, 0, 13.5, 'Fats & nuts'],
+  ['butter', 'Butter', '1 tbsp', 102, 0.1, 0, 11.5, 'Fats & nuts'],
+  ['mayo', 'Mayonnaise', '1 tbsp', 94, 0.1, 0.1, 10.3, 'Fats & nuts'],
+  ['ranch', 'Ranch dressing', '2 tbsp', 130, 0.4, 1.8, 13.4, 'Fats & nuts'],
+  ['dark-choc', 'Dark chocolate (70–85%)', '1 oz', 170, 2.2, 13, 12, 'Fats & nuts'],
+  ['chia', 'Chia seeds', '1 tbsp', 60, 2, 5, 3.7, 'Fats & nuts'],
+
+  // Drinks
+  ['oj', 'Orange juice', '1 cup', 112, 1.7, 25.8, 0.5, 'Drinks'],
+  ['gatorade', 'Gatorade', '20 oz bottle', 140, 0, 36, 0, 'Drinks'],
+  ['soda', 'Soda (cola)', '12 oz can', 140, 0, 39, 0, 'Drinks'],
+  ['beer', 'Beer, regular', '12 oz', 153, 1.6, 12.6, 0, 'Drinks'],
+
+  // Meals & snacks
+  ['bulk-shake', 'Bulking shake (2 cups whole milk, scoop whey, banana, 2 tbsp PB, ½ cup oats)', '1 shake', 863, 53, 87, 37, 'Meals'],
+  ['pbj', 'PB&J sandwich (white bread, 2 tbsp PB, 1 tbsp jelly)', '1 sandwich', 396, 12, 49, 18, 'Meals'],
+  ['chipotle-bowl', 'Chipotle chicken bowl (white rice, black beans, fajita veg, salsa, cheese)', '1 bowl', 675, 51, 72, 21, 'Meals'],
+  ['pizza-slice', 'Cheese pizza, large slice', '1 slice', 285, 12, 36, 10, 'Meals'],
+  ['cheeseburger', 'Cheeseburger, fast food single', '1 burger', 300, 15, 33, 12, 'Meals'],
+  ['mac-cheese', 'Mac & cheese, boxed, prepared', '1 cup', 350, 10, 48, 13, 'Meals'],
+  ['clif-bar', 'Clif Bar', '1 bar', 250, 10, 44, 5, 'Meals'],
+  ['rxbar', 'RXBAR', '1 bar', 210, 12, 23, 9, 'Meals'],
+];
+
+export const FOODS = RAW.map(([id, name, serving, cal, p, c, f, cat]) => ({ id, name, serving, cal, p, c, f, cat, builtin: true }));
+export const FOOD_CATS = [...new Set(FOODS.map((x) => x.cat))];
+export const MEALS = [
+  { id: 'breakfast', name: 'Breakfast', icon: '🌅' },
+  { id: 'lunch', name: 'Lunch', icon: '🥗' },
+  { id: 'dinner', name: 'Dinner', icon: '🍽️' },
+  { id: 'snacks', name: 'Snacks & shakes', icon: '🥤' },
+];

@@ -342,3 +342,19 @@ export function sessionItems(s) {
   if (sessionHasWork(s) && out.every((r) => doneSets(r.entry).length)) out.sort((a, b) => s.entries.indexOf(a.entry) - s.entries.indexOf(b.entry));
   return out;
 }
+
+/**
+ * Workout length in minutes, or null if unknown. A manual value (durationMin) wins; otherwise it's
+ * first logged set (or start) → finish (or last set). Anything over 5 hours is treated as unknown,
+ * e.g. sets entered at home hours later.
+ */
+export function sessionMinutes(s, now = Date.now()) {
+  if (s.durationMin != null) return s.durationMin;
+  const ts = s.entries.flatMap((e) => e.sets.filter((x) => x.done && x.ts).map((x) => x.ts));
+  const start = s.startedAt || (ts.length ? Math.min(...ts) : null);
+  const end = s.finishedAt || (ts.length ? Math.max(...ts) : null) || now;
+  if (!start || !end || end < start) return null;
+  const m = Math.round((end - start) / 60000);
+  return m > 300 ? null : Math.max(1, m);
+}
+export const fmtMins = (m) => (m == null ? '—' : m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`);
