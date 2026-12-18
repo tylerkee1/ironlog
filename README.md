@@ -30,7 +30,7 @@ python3 -m http.server 8000   # then open http://localhost:8000
 
 ## Deploying updates
 After changing any file, bump `VERSION` in `sw.js` (e.g. `ironlog-v2`). Phones then fetch the new version.
-Because the app uses stale-while-revalidate, the update shows on the **second** launch after you deploy.
+The app checks for updates whenever it comes to the foreground and reloads itself once a new version is ready. The version number is shown at the bottom of the Plan tab.
 
 ## Backups
 Plan → Settings → **Export JSON** (shares or downloads a file). **Import JSON** restores it on any device.

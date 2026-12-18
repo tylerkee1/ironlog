@@ -36,6 +36,8 @@ const I = {
   yt: '<svg viewBox="0 0 24 24" width="20" height="20"><rect x="2.5" y="5.5" width="19" height="13" rx="4" fill="#FF3B30"/><path d="M10 9v6l5-3z" fill="#fff"/></svg>',
 };
 
+export const APP_VERSION = 'v3';
+
 // ---------------------------------------------------------------- UI state
 const ui = { tab: 'today', dayId: null, progMode: 'exercises', weekOffset: 0, pickedToday: null };
 const today = () => ymd();
@@ -758,7 +760,8 @@ function renderPlan() {
         <button class="mini-btn" data-mv="${d.id}|${i}|-1" ${i === 0 ? 'disabled' : ''} aria-label="Move up">${I.up}</button>
         <button class="mini-btn" data-mv="${d.id}|${i}|1" ${i === d.items.length - 1 ? 'disabled' : ''} aria-label="Move down">${I.down}</button></div>`; }).join('')}
         <button class="list-row" data-additem="${d.id}" style="color:var(--accent);font-weight:700;justify-content:center">+ Add exercise</button></div>`).join('')}
-    <div class="spacer"></div><button class="btn secondary" id="settings2">${'Settings, backup & restore'}</button>`;
+    <div class="spacer"></div><button class="btn secondary" id="settings2">${'Settings, backup & restore'}</button>
+    <p class="muted small" style="text-align:center;margin-top:14px">IronLog ${APP_VERSION}</p>`;
 }
 
 $('#view').addEventListener('click', (e) => {
@@ -891,7 +894,7 @@ function openSettings() {
     <p class="muted small">Everything is stored on this device only. Export a backup now and then — and before switching phones.</p>
     <div class="section-title">Danger zone</div>
     <button class="btn danger sm" id="reset">Reset everything to the starting plan</button>
-    <p class="muted small" style="text-align:center;margin-top:18px">IronLog · works offline · ${sortedSessions().length} workouts · ${state.bodyweight.length} weigh-ins</p>`,
+    <p class="muted small" style="text-align:center;margin-top:18px">IronLog ${APP_VERSION} · works offline · ${sortedSessions().length} workouts · ${state.bodyweight.length} weigh-ins</p>`,
   (sh, close) => {
     const upd = () => { st.restCompound = +$('#s-comp', sh).value; st.restIsolation = +$('#s-iso', sh).value; st.restWarmup = +$('#s-wu', sh).value; save(true); };
     ['#s-comp', '#s-iso', '#s-wu'].forEach((id) => $(id, sh).addEventListener('change', upd));
@@ -939,5 +942,15 @@ const startTab = new URLSearchParams(location.search).get('tab');
 setTab(['today', 'history', 'body', 'plan'].includes(startTab) ? startTab : 'today');
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW failed', e));
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    // iPhone home-screen apps often resume instead of relaunching: check for updates whenever the app comes back
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch((e) => console.warn('SW failed', e));
+  // When a new version takes over, reload once so it's used right away (data is saved first)
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return;
+    reloading = true; save(true); location.reload();
+  });
 }
