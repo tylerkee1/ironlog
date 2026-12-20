@@ -41,7 +41,7 @@ const I = {
   yt: '<svg viewBox="0 0 24 24" width="20" height="20"><rect x="2.5" y="5.5" width="19" height="13" rx="4" fill="#FF3B30"/><path d="M10 9v6l5-3z" fill="#fff"/></svg>',
 };
 
-export const APP_VERSION = 'v10';
+export const APP_VERSION = 'v11';
 
 // ---------------------------------------------------------------- UI state
 const ui = { tab: 'today', dayId: null, progMode: 'exercises', weekOffset: 0, pickedToday: null };
@@ -142,6 +142,10 @@ function openSheet(html, onMount, onClose) {
 }
 /** Display number; leading zeros are faded, like an instrument readout ("02", "0:45"). */
 const lcd = (txt) => { const t = String(txt); const m = t.match(/^([0:]*)(.+)$/); const lead = m && m[1].length < t.length ? m[1] : ''; return `<span class="lcd">${lead ? `<span class="dim">${lead}</span>` : ''}<span class="lit">${t.slice(lead.length)}</span></span>`; };
+/** Glowing gradient progress pill; label sits in the unfilled track. */
+const glowBar = (pct, label = '', cls = '') => { const w = Math.max(0, Math.min(1, pct)) * 100; return `<div class="cal-bar glow ${cls}"><div class="fill" style="width:${w}%;${w > 0 ? 'min-width:var(--h);' : 'opacity:0;'}"></div>${label ? `<span class="gb-label${w > 72 ? ' on-fill' : ''}">${label}</span>` : ''}</div>`; };
+/** Lighten a hex color toward white by k (0..1). */
+const tint = (hex, k) => '#' + [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16); return Math.round(v + (255 - v) * k).toString(16).padStart(2, '0'); }).join('');
 const sheetHead = (title, sub = '') => `<div class="sheet-head"><div class="grow"><h2>${title}</h2>${sub ? `<div class="muted small">${sub}</div>` : ''}</div><button class="close-x" data-close aria-label="Close">${I.x}</button></div>`;
 
 function confirmSheet(title, msg, okLabel, onOk, danger = true) {
@@ -743,7 +747,7 @@ function renderBody() {
     <div class="section-title">Today's fuel <button class="chip" id="editmac">Targets</button></div>
     ${(() => { const ft = nut.status(today()).t; const pc = (v, t) => Math.min(100, t ? v / t * 100 : 0); return `<button class="card fuel-mini" id="gofood">
       <div class="row"><b class="grow">${fmtInt(ft.cal)} <span class="muted" style="font-weight:600">/ ${fmtInt(n.cal)} cal</span></b><span class="chip on">Log food →</span></div>
-      <div class="cal-bar sm"><div class="fill" style="width:${pc(ft.cal, n.cal)}%"></div></div>
+      ${glowBar(n.cal ? ft.cal / n.cal : 0, '', 'sm')}
       <div class="macros">${[['p', 'Protein'], ['c', 'Carbs'], ['f', 'Fat']].map(([k, l]) => `<div><b>${Math.round(ft[k])}/${n[k]}g</b><span>${l}</span></div>`).join('')}<div><b>${(n.p / (cur?.avg || lastW)).toFixed(2)}</b><span>g P / lb</span></div></div></button>`; })()}
     ${list.length ? `<div class="section-title">Recent</div><div class="card flat">${roll.slice().reverse().slice(0, 21).map((p) => `<div class="list-row"><div class="grow"><div class="t">${fmtW(p.w)} lb</div><div class="s">${fmtDate(p.date, { weekday: 'short', month: 'short', day: 'numeric' })} · avg ${p.avg.toFixed(1)}</div></div><button class="mini-btn del" data-bwdel="${p.date}" aria-label="Delete entry">${I.trash}</button></div>`).join('')}</div>` : ''}`;
   mountLineChart($('#bwchart'), {
@@ -817,9 +821,9 @@ function renderFood() {
     <div class="card hero ${st.calHit ? 'won' : ''}">
       <div class="row" style="align-items:flex-end"><div class="grow"><div class="k">Calories</div><div class="big">${lcd(Math.round(t.cal))}<span class="of">/${g.cal}</span></div></div>
         <button class="chip" id="fgoals">Targets</button></div>
-      <div class="cal-bar"><div class="fill" style="width:${Math.min(100, pct * 100)}%"></div><div class="notch" style="left:95%"></div></div>
+      ${glowBar(pct, `${Math.round(pct * 100)}%`, pct > 1.15 ? 'over' : '')}
       <div class="hero-msg">${heroMsg}</div>
-      <div class="macro-bars">${MACROS.map((m) => { const v = t[m.k], tg = g[m.k]; const p = tg ? Math.min(1, v / tg) : 0; return `<div class="mb"><div class="row"><span class="dot" style="background:${m.color}"></span><span class="grow">${m.name}</span><b>${r0(v)}</b><span class="muted">/${tg}g</span></div><div class="bar"><div style="width:${p * 100}%;background:${m.color}"></div></div></div>`; }).join('')}</div>
+      <div class="macro-bars">${MACROS.map((m) => { const v = t[m.k], tg = g[m.k]; const p = tg ? Math.min(1, v / tg) : 0; return `<div class="mb"><div class="row"><span class="dot" style="background:${m.color}"></span><span class="grow">${m.name}</span><b>${r0(v)}</b><span class="muted">/${tg}g</span></div><div class="bar"><div style="width:${p * 100}%;${p > 0 ? 'min-width:12px;' : ''}background:linear-gradient(90deg,${tint(m.color, .45)},${m.color});box-shadow:0 0 14px ${m.color}66"></div></div></div>`; }).join('')}</div>
     </div>
     <div class="card goals">
       ${goal(st.calHit, '🔥', 'Hit calories (95–115%)', nut.XP.cal)}
