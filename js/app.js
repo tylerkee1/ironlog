@@ -42,7 +42,7 @@ const I = {
   yt: '<svg viewBox="0 0 24 24" width="20" height="20"><rect x="2.5" y="5.5" width="19" height="13" rx="4" fill="#FF3B30"/><path d="M10 9v6l5-3z" fill="#fff"/></svg>',
 };
 
-export const APP_VERSION = 'v16';
+export const APP_VERSION = 'v17';
 
 // ---------------------------------------------------------------- UI state
 const ui = { tab: 'today', dayId: null, progMode: 'exercises', weekOffset: 0, pickedToday: null };
@@ -883,7 +883,7 @@ function openFoodSearch(meal) {
   openSheet(`${sheetHead(`Add to ${mealName}`)}
     <div class="fq-row"><input class="input" id="fq" type="search" enterkeyhint="search" placeholder="Search foods, brands…" autocomplete="off"><button class="scan-btn" id="fscan" aria-label="Scan a barcode">${I.barcode}</button></div>
     <div class="seg" id="ftabs">${[['recent', 'Recent'], ['favorites', '★ Saved'], ['mine', 'My foods'], ['all', 'All']].map(([k, l]) => `<button data-ft="${k}" class="${k === start ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <div class="btn-row" style="margin:8px 0 10px"><button class="btn secondary sm" id="fquick">⚡ Quick add</button><button class="btn secondary sm" id="fnew">＋ New food</button></div>
+    <div class="btn-row" style="margin:8px 0 10px"><button class="btn secondary sm" id="fquick">⚡ Quick add</button><button class="btn secondary sm" id="fnew">＋ New food</button><button class="btn secondary sm" id="fpaste" aria-label="Paste a meal">📋 Paste</button></div>
     <div class="card flat" id="flist"></div>`,
   (sh, close) => {
     let tab = start; let online = { q: '', state: 'idle', items: [] };
@@ -931,6 +931,7 @@ function openFoodSearch(meal) {
     getDetector().catch(() => {}); // warm up the barcode reader in the background
     $('#fquick', sh).onclick = () => { close(); setTimeout(() => openFoodForm(meal, true), 240); };
     $('#fnew', sh).onclick = () => { close(); setTimeout(() => openFoodForm(meal, false, $('#fq', sh).value.trim()), 240); };
+    $('#fpaste', sh).onclick = async () => { let text = ''; try { text = await navigator.clipboard.readText(); } catch {} close(); setTimeout(() => openPasteMeal(meal, text), 240); };
   }, () => { clearTimeout(timer); ctl?.abort(); });
 }
 
@@ -1090,6 +1091,47 @@ function openFoodForm(meal, quick, name = '', edit = null) {
       }
     };
   });
+}
+
+/** Paste a meal: a line like  kettle:{"items":[{"name":"…","cal":500,"p":30,"c":40,"f":20},{"id":"egg","qty":2}]}
+ *  Items name a built-in/saved food by id (with qty), or give their own numbers. Shows a preview before adding. */
+function parsePastedMeal(text) {
+  const m = String(text || '').match(/kettle:\s*(\{[\s\S]*\})/i);
+  if (!m) return null;
+  let doc; try { doc = JSON.parse(m[1]); } catch { return null; }
+  const num = (x, max) => Math.max(0, Math.min(max, +x || 0));
+  const items = (Array.isArray(doc.items) ? doc.items : []).slice(0, 30).map((it) => {
+    const qty = num(it.qty ?? 1, 50) || 1;
+    const known = it.id ? nut.findFood(String(it.id)) : null;
+    if (known) return { fd: known, qty };
+    const fd = { name: String(it.name || 'Food').slice(0, 80), serving: String(it.serving || '1 serving').slice(0, 40), cal: num(it.cal, 5000), p: num(it.p, 500), c: num(it.c, 500), f: num(it.f, 500) };
+    if (!fd.cal) fd.cal = Math.round(fd.p * 4 + fd.c * 4 + fd.f * 9);
+    return fd.cal ? { fd, qty } : null;
+  }).filter(Boolean);
+  const meal = MEALS.some((x) => x.id === doc.meal) ? doc.meal : null;
+  return items.length ? { items, meal } : null;
+}
+function openPasteMeal(meal, text = '') {
+  const parsed = parsePastedMeal(text);
+  if (!parsed) {
+    return openSheet(`${sheetHead('Paste a meal', 'Paste the line Claude gave you (it starts with kettle:)')}
+      <textarea class="input" id="pm-text" rows="5" style="height:auto;padding:12px 14px;font-size:15px" placeholder="kettle:{…}"></textarea>
+      <button class="btn" id="pm-go" style="margin-top:12px">Preview</button>`,
+    (sh, close) => { $('#pm-go', sh).onclick = () => {
+      const t = $('#pm-text', sh).value; if (!parsePastedMeal(t)) return toast('That doesn’t look like a Kettle meal line');
+      close(); setTimeout(() => openPasteMeal(meal, t), 240);
+    }; });
+  }
+  const ml = parsed.meal || meal; const mealName = MEALS.find((m) => m.id === ml).name;
+  const tot = parsed.items.reduce((t, { fd, qty }) => ({ cal: t.cal + fd.cal * qty, p: t.p + fd.p * qty, c: t.c + fd.c * qty, f: t.f + fd.f * qty }), { cal: 0, p: 0, c: 0, f: 0 });
+  openSheet(`${sheetHead(`Add to ${mealName}`, `${parsed.items.length} item${parsed.items.length > 1 ? 's' : ''} · ${fmtInt(tot.cal)} cal · ${Math.round(tot.p)}P ${Math.round(tot.c)}C ${Math.round(tot.f)}F`)}
+    <div class="card flat">${parsed.items.map(({ fd, qty }) => `<div class="list-row"><div class="grow"><div class="t">${esc(fd.name)}</div><div class="s">${qty === 1 ? '' : `${qty} × `}${esc(fd.serving || '')} · ${Math.round(fd.p * qty)}P ${Math.round(fd.c * qty)}C ${Math.round(fd.f * qty)}F</div></div><b>${fmtInt(fd.cal * qty)}</b></div>`).join('')}</div>
+    <button class="btn" id="pm-add" style="margin-top:14px">Add all to ${esc(mealName)}</button>`,
+  (sh, close) => { $('#pm-add', sh).onclick = () => {
+    const before = snapshot();
+    for (const { fd, qty } of parsed.items) nut.addEntry(ui.foodDate, fd, qty, ml);
+    save(true); close(); renderFood(); toast(`+ ${fmtInt(tot.cal)} cal`); celebrate(before); haptic(14);
+  }; });
 }
 
 function openAchievements() {
