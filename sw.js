@@ -1,10 +1,10 @@
 // Service worker: network-first (so updates show up right away), cache fallback (so it works offline).
 // Bump VERSION when you deploy changes.
-const VERSION = 'ironlog-v12';
+const VERSION = 'ironlog-v13';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/store.js', './js/data.js', './js/figures.js', './js/charts.js', './js/foods.js', './js/nutrition.js', './js/online.js', './js/scanner.js', './fonts/saira-var.woff2',
-  './icons/icon.svg', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png',
+  './icons/favicon-64.png', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png',
 ];
 self.addEventListener('install', (e) => {
   // cache: 'reload' skips the browser's HTTP cache so a new version never caches old files
