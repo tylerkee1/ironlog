@@ -41,7 +41,7 @@ const I = {
   yt: '<svg viewBox="0 0 24 24" width="20" height="20"><rect x="2.5" y="5.5" width="19" height="13" rx="4" fill="#FF3B30"/><path d="M10 9v6l5-3z" fill="#fff"/></svg>',
 };
 
-export const APP_VERSION = 'v9';
+export const APP_VERSION = 'v10';
 
 // ---------------------------------------------------------------- UI state
 const ui = { tab: 'today', dayId: null, progMode: 'exercises', weekOffset: 0, pickedToday: null };
@@ -140,8 +140,8 @@ function openSheet(html, onMount, onClose) {
   onMount?.(sheet, close);
   return close;
 }
-/** Segment-display number: lit digits over faint unlit '8' segments. */
-const lcd = (txt) => { const t = String(txt); return `<span class="lcd"><span class="gh" aria-hidden="true">${t.replace(/[0-9]/g, '8')}</span><span class="lit">${t}</span></span>`; };
+/** Display number; leading zeros are faded, like an instrument readout ("02", "0:45"). */
+const lcd = (txt) => { const t = String(txt); const m = t.match(/^([0:]*)(.+)$/); const lead = m && m[1].length < t.length ? m[1] : ''; return `<span class="lcd">${lead ? `<span class="dim">${lead}</span>` : ''}<span class="lit">${t.slice(lead.length)}</span></span>`; };
 const sheetHead = (title, sub = '') => `<div class="sheet-head"><div class="grow"><h2>${title}</h2>${sub ? `<div class="muted small">${sub}</div>` : ''}</div><button class="close-x" data-close aria-label="Close">${I.x}</button></div>`;
 
 function confirmSheet(title, msg, okLabel, onOk, danger = true) {
@@ -262,7 +262,7 @@ function summaryCard(s, d) {
     <div class="sum-top"><span class="lcd-k">Sets done</span><span class="lcd-k">${esc(d.name)}</span></div>
     <div class="sum-big">${lcd(String(done).padStart(2, '0'))}<span class="of">/${total}</span></div>
     <div class="tuner">${ticks}<span class="mark" style="left:${Math.max(0.5, Math.min(99.5, pct * 100))}%"></span></div>
-    <div class="sum-stats"><div class="stat"><b>${Math.round(vol)}</b><span>Volume lb</span></div><div class="stat"><b>${Math.round(pct * 100)}%</b><span>Done</span></div><button class="stat" ${showTime ? 'data-dur' : ''}><b>${showTime ? (mins == null ? "-:--" : `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, "0")}`) : prs}</b><span>${showTime ? (mins == null ? 'Set time' : 'Time ✎') : 'PRs'}</span></button></div></div>`;
+    <div class="sum-stats"><div class="stat"><b>${Math.round(vol)}</b><span>Volume lb</span></div><div class="stat"><b>${Math.round(pct * 100)}%</b><span>Done</span></div><button class="stat" ${showTime ? 'data-dur' : ''}><b>${showTime ? fmtMins(mins) : prs}</b><span>${showTime ? (mins == null ? 'Set time' : 'Time ✎') : 'PRs'}</span></button></div></div>`;
 }
 
 function exCard(s, row, idx) {
