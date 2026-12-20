@@ -22,6 +22,10 @@ Plain HTML/CSS/JS with no build step and no dependencies. All data lives in `loc
 | `js/scanner.js`, `js/vendor/` | Camera barcode scanning (native BarcodeDetector, or the bundled MIT-licensed zxing reader on iPhone) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | PWA (offline + home-screen install) |
 
+## Cloud sync (optional)
+
+Plan → ⚙︎ → **Cloud sync**. Paste a GitHub token that has only the `gist` scope, and Kettle keeps a copy of all data in a secret gist (`kettle-sync.json`) in your account. It syncs on open and a few seconds after every change; if two devices both changed since the last sync, workouts, food entries and weigh-ins are merged rather than overwritten. The token stays on the device. Code: `js/sync.js`.
+
 ## Changing a workout on the day
 On the Workout tab, tap **⋯** on any exercise to **swap** it for another one (today only), **skip** it, set a **next-time target**, or make a swap **permanent** in the plan. **+ Add exercise to today** adds a one-off exercise.
 

@@ -104,10 +104,22 @@ function migrate(s) {
   return applyPatches(s);
 }
 
-let saveTimer = null;
+let saveTimer = null, lastWritten = null;
+const savedListeners = [];
+/** Run fn after any save that actually changed the data (used by cloud sync). */
+export const onSaved = (fn) => savedListeners.push(fn);
 export function save(now = false) {
   clearTimeout(saveTimer);
-  const write = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { console.error(e); } };
+  const write = () => {
+    try {
+      const { meta, ...data } = state; const body = JSON.stringify(data);
+      if (body === lastWritten) return;
+      const first = lastWritten === null; lastWritten = body;
+      if (!first) state.meta = { ...(meta || {}), updatedAt: Date.now() };
+      localStorage.setItem(KEY, JSON.stringify(state));
+      if (!first) savedListeners.forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
+    } catch (e) { console.error(e); }
+  };
   if (now) write(); else saveTimer = setTimeout(write, 150);
 }
 window.addEventListener('pagehide', () => save(true));

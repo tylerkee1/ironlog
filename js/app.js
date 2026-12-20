@@ -10,6 +10,7 @@ import * as nut from './nutrition.js';
 import { MEALS } from './foods.js';
 import { searchOnline, lookupBarcode } from './online.js';
 import { getDetector, startCamera, stopCamera, scanLoop, setTorch, hasTorch, codeVariants } from './scanner.js';
+import * as sync from './sync.js';
 
 // ---------------------------------------------------------------- helpers
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -41,7 +42,7 @@ const I = {
   yt: '<svg viewBox="0 0 24 24" width="20" height="20"><rect x="2.5" y="5.5" width="19" height="13" rx="4" fill="#FF3B30"/><path d="M10 9v6l5-3z" fill="#fff"/></svg>',
 };
 
-export const APP_VERSION = 'v15';
+export const APP_VERSION = 'v16';
 
 // ---------------------------------------------------------------- UI state
 const ui = { tab: 'today', dayId: null, progMode: 'exercises', weekOffset: 0, pickedToday: null };
@@ -1264,10 +1265,12 @@ function openSettings() {
     ${sw('sound', st.sound, 'Sound when rest is over')}
     ${sw('vibrate', st.vibrate, 'Vibration', 'Works on Android. iPhone browsers don’t allow web apps to vibrate.')}
     ${sw('wakeLock', st.wakeLock !== false, 'Keep screen awake during workouts')}
+    <div class="section-title">Cloud sync</div>
+    <div class="card" id="syncbox">${syncBox()}</div>
     <div class="section-title">Backup</div>
     <div class="btn-row"><button class="btn secondary sm" id="exp">Export JSON</button><button class="btn secondary sm" id="imp">Import JSON</button></div>
     <input type="file" id="impf" accept="application/json,.json" hidden>
-    <p class="muted small">Everything is stored on this device only. Export a backup now and then — and before switching phones.</p>
+    <p class="muted small">${sync.isConnected() ? 'Cloud sync keeps a copy in your GitHub account. A file backup is still handy now and then.' : 'Without cloud sync, everything is stored on this device only. Export a backup now and then, and before switching phones.'}</p>
     <div class="section-title">Danger zone</div>
     <button class="btn danger sm" id="reset">Reset everything to the starting plan</button>
     <p class="muted small" style="text-align:center;margin-top:18px">Kettle ${APP_VERSION} · works offline · ${sortedSessions().length} workouts · ${state.bodyweight.length} weigh-ins</p>`,
@@ -1275,6 +1278,7 @@ function openSettings() {
     const upd = () => { st.restCompound = +$('#s-comp', sh).value; st.restIsolation = +$('#s-iso', sh).value; st.restWarmup = +$('#s-wu', sh).value; save(true); };
     ['#s-comp', '#s-iso', '#s-wu'].forEach((id) => $(id, sh).addEventListener('change', upd));
     $$('[data-sw]', sh).forEach((b) => b.addEventListener('click', () => { b.classList.toggle('on'); st[b.dataset.sw] = b.classList.contains('on'); save(true); haptic(6); }));
+    mountSyncBox(sh);
     $('#exp', sh).onclick = exportData;
     $('#imp', sh).onclick = () => $('#impf', sh).click();
     $('#impf', sh).onchange = async (ev) => {
@@ -1293,6 +1297,52 @@ function openSettings() {
     });
   });
 }
+
+
+// ---------------------------------------------------------------- cloud sync UI
+const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : fmtDate(ymd(new Date(t))); };
+function syncBox() {
+  const st = sync.status();
+  if (!st.connected) return `
+    <p style="margin:0 0 12px;line-height:1.5">Keep a copy of your workouts, food log and weigh-ins in your GitHub account, so a new phone or a reinstall picks up where you left off.</p>
+    <ol class="muted small" style="margin:0 0 14px;padding-left:18px;line-height:1.6">
+      <li>Tap <b>Create token</b> and sign in to GitHub.</li>
+      <li>Set <b>Expiration</b> to <b>No expiration</b>, keep only <b>gist</b> ticked, then tap <b>Generate token</b>.</li>
+      <li>Copy the token, come back, paste it below.</li></ol>
+    <a class="btn secondary sm" href="${sync.TOKEN_URL}" target="_blank" rel="noopener" style="margin-bottom:10px">Create token on GitHub ↗</a>
+    <label class="field" style="margin-bottom:10px"><span>GitHub token</span><input class="input" id="sync-tok" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ghp_…"></label>
+    <button class="btn sm" id="sync-go" style="width:100%">Turn on sync</button>
+    <p class="muted small" style="margin:10px 0 0">Data is saved as a secret gist: not listed or searchable, but anyone with its exact link could open it. The token can only touch your gists.</p>`;
+  return `
+    <div class="row" style="gap:10px"><div class="grow"><b>${st.error ? 'Sync problem' : st.busy ? 'Syncing…' : 'Synced'}</b>
+      <div class="muted small">${st.error ? esc(st.error) : `GitHub · ${esc(st.login)} · ${st.lastSync ? ago(st.lastSync) : 'not yet'}`}</div></div>
+      <button class="chip" id="sync-now">Sync now</button></div>
+    ${st.authError ? `<label class="field" style="margin:12px 0 10px"><span>New GitHub token</span><input class="input" id="sync-tok" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ghp_…"></label>
+      <div class="btn-row"><a class="btn secondary sm" href="${sync.TOKEN_URL}" target="_blank" rel="noopener">Create token ↗</a><button class="btn sm" id="sync-go">Reconnect</button></div>` : ''}
+    <button class="btn secondary sm" id="sync-off" style="width:100%;margin-top:12px">Turn off sync on this device</button>`;
+}
+function mountSyncBox(sh) {
+  const box = $('#syncbox', sh); if (!box) return;
+  const paint = () => { box.innerHTML = syncBox(); wire(); };
+  const wire = () => {
+    const go = $('#sync-go', box);
+    if (go) go.onclick = async () => {
+      const tok = $('#sync-tok', box).value.trim();
+      if (!tok) return toast('Paste your GitHub token first');
+      go.disabled = true; go.textContent = 'Connecting…';
+      try { await sync.connect(tok); toast('Cloud sync is on ✓'); }
+      catch (e) { toast(esc(e.message || 'Could not connect')); }
+      paint();
+    };
+    const now = $('#sync-now', box);
+    if (now) now.onclick = async () => { now.textContent = 'Syncing…'; await sync.syncNow(); paint(); };
+    const off = $('#sync-off', box);
+    if (off) off.onclick = () => confirmSheet('Turn off sync?', 'This device stops syncing and forgets the token. Your data stays on this phone and in your GitHub gist.', 'Turn off', () => { sync.disconnect(); paint(); }, false);
+  };
+  wire();
+  syncPaint = paint;
+}
+let syncPaint = null;
 
 async function exportData() {
   const json = JSON.stringify({ ...state, exportedAt: new Date().toISOString(), app: 'Kettle' }, null, 2);
@@ -1314,13 +1364,18 @@ document.addEventListener('visibilitychange', () => {
   if (ui.tab === 'today') { const s = ui.dayId && state.sessions.find((x) => x.date === today() && x.dayId === ui.dayId); keepAwake(!!(s && s.startedAt && !s.finishedAt)); }
 });
 
+sync.initSync({
+  applied: (msg) => { ui.pickedToday = null; render(); toast(msg); },
+  statusChanged: () => { if (syncPaint && document.getElementById('syncbox')) syncPaint(); },
+});
+
 const startTab = new URLSearchParams(location.search).get('tab');
 setTab(['today', 'history', 'food', 'body', 'plan'].includes(startTab) ? startTab : 'today');
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').then((reg) => {
     // iPhone home-screen apps often resume instead of relaunching: check for updates whenever the app comes back
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg?.update().catch(() => {}); });
   }).catch((e) => console.warn('SW failed', e));
   // When a new version takes over, reload once so it's used right away (data is saved first)
   const hadController = !!navigator.serviceWorker.controller;
