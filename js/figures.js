@@ -53,8 +53,9 @@ function solve(def, P) {
     J.hip = [0, 0]; J.sh = v(t, L.torso);
     J.neck = add(J.sh, v(t + h, 6)); J.head = add(J.sh, v(t + h, 15));
     const a = P.a, af = P.af || a, l = P.l, lf = P.lf || l;
-    J.elN = add(J.sh, v(a[0], L.ua * as)); J.hN = add(J.elN, v(a[1], L.fa * as));
-    J.elF = add(J.sh, v(af[0], L.ua * as)); J.hF = add(J.elF, v(af[1], L.fa * as));
+    const ua = L.ua * as * (P.uas ?? 1);
+    J.elN = add(J.sh, v(a[0], ua)); J.hN = add(J.elN, v(a[1], L.fa * as));
+    J.elF = add(J.sh, v(af[0], ua)); J.hF = add(J.elF, v(af[1], L.fa * as));
     J.knN = v(l[0], L.th * ls); J.anN = add(J.knN, v(l[1], L.sh)); J.toN = add(J.anN, v(P.ft ?? l[1] - 90, L.ft));
     J.knF = v(lf[0], L.th * ls); J.anF = add(J.knF, v(lf[1], L.sh)); J.toF = add(J.anF, v(P.ftf ?? P.ft ?? lf[1] - 90, L.ft));
   } else if (view === 'front') {
@@ -118,34 +119,51 @@ function drawBody(def, J) {
   return s;
 }
 
+/** Barbell press seen from the side: forearm stays vertical (wrist over elbow) while the elbow
+ *  swings from lockout over the shoulder (k=0) to below the bench (k=1). Mid-rep the upper arm
+ *  points partly toward the camera (elbows flared ~45-60°), so its projected length shortens. */
+const pressArm = (thEnd, rEnd = 1) => (k) => {
+  const th = -90 + (thEnd + 90) * k;
+  const r = 1 + (rEnd - 1) * k - 0.5 * Math.sin(Math.PI * k);
+  return { a: [f(th), -90], uas: Math.round(r * 100) / 100 };
+};
+
 // ---------- exercise definitions
 // Each: { view, vb, A: start pose, B: end pose, bg(J,P), fg(J,P), trail: joint name, label }
 const standLegs = { l: [90, 90], ft: 0 };
 const defs = {};
 
-// Flat bench
-defs['bench-press'] = {
-  trail: 'hN', note: 'Bar path: lower to mid-chest, press up and back.',
-  A: { at: ['hip', 96, 116], t: 180, a: [-80, -90], l: [15, 86] },
-  B: { at: ['hip', 96, 116], t: 180, a: [24, -90], l: [15, 86] },
-  bg: () => ln([36, G], [36, 50], 4, '#3A4433') + ln([36, 62], [46, 62], 4, '#3A4433') + rect(26, 123, 108, 8) + ln([40, 131], [40, G], 4, C.bench) + ln([120, 131], [120, G], 4, C.bench),
-  fg: (J) => plate(J.hN),
-};
+// Flat bench: bar from over the shoulders down to mid-chest
+{
+  const arm = pressArm(47, 0.76);
+  const base = { at: ['hip', 96, 116], t: 180, l: [15, 86] };
+  defs['bench-press'] = {
+    trail: 'hN', note: 'Bar path: lower to mid-chest, press up and back over the shoulders.',
+    A: { ...base, ...arm(0) }, B: { ...base, ...arm(1) },
+    pose: (P, k) => ({ ...P, ...arm(k) }),
+    bg: () => ln([36, G], [36, 50], 4, '#3A4433') + ln([36, 62], [46, 62], 4, '#3A4433') + rect(26, 123, 108, 8) + ln([40, 131], [40, G], 4, C.bench) + ln([120, 131], [120, G], 4, C.bench),
+    fg: (J) => plate(J.hN, 15),
+  };
+}
 
-// Incline bench
+// Incline bench. Coaching cue: forearms stay vertical, wrists stacked over elbows.
+// The elbow swings from lockout (straight over the shoulder) down to below the bench line;
+// mid-rep the upper arm points partly toward the camera (elbows flared), so it foreshortens.
 {
   const hip = [112, 120], t = -145;
-  const sh = shoulderOf(hip, t);
+  const legs = { l: [8, 90] };
+  const elbowAt = pressArm(50);
   defs['incline-bench'] = {
     trail: 'hN', note: 'Lower to upper chest, press straight up over the shoulders.',
-    A: { at: ['hip', ...hip], t, a: armIK(sh, add(sh, [2, -50]), 1), l: [8, 90] },
-    B: { at: ['hip', ...hip], t, a: armIK(sh, add(sh, [11, -2]), -1), l: [8, 90] },
+    A: { at: ['hip', ...hip], t, ...elbowAt(0), ...legs },
+    B: { at: ['hip', ...hip], t, ...elbowAt(1), ...legs },
+    pose: (P, k) => ({ ...P, ...elbowAt(k) }),
     bg: (J) => {
       const n = v(t - 90, 9);
       return ln([60, G], [60, 26], 4, '#3A4433') + ln([60, 36], [72, 36], 4, '#3A4433') +
         pad(add(add(J.hip, n), v(t, -8)), add(add(J.sh, n), v(t, 12)), 10) + rect(94, 124, 36, 8) + ln([112, 132], [112, G], 5, C.bench);
     },
-    fg: (J) => plate(J.hN),
+    fg: (J) => plate(J.hN, 15),
   };
 }
 
@@ -421,8 +439,11 @@ export const FIGURE_LABELS = {
 };
 export const figureNote = (key) => defs[key]?.note || '';
 
+/** Pose at progress t: blend A -> B, then let the exercise override (e.g. a straight bar path). */
+const poseAt = (def, t) => { const P = lerpPose(def.A, def.B, t); return def.pose ? def.pose(P, t) : P; };
+
 function render(def, t, trail) {
-  const P = lerpPose(def.A, def.B, t);
+  const P = poseAt(def, t);
   const J = solve(def, P);
   let s = '';
   if (def.view !== 'top') s += ln([0, def.floorY ?? G], [240, def.floorY ?? G], 2, C.floor);
@@ -437,7 +458,7 @@ function render(def, t, trail) {
 function trailPath(def) {
   if (!def.trail) return '';
   const pts = [];
-  for (let i = 0; i <= 24; i++) pts.push(solve(def, lerpPose(def.A, def.B, i / 24))[def.trail]);
+  for (let i = 0; i <= 24; i++) pts.push(solve(def, poseAt(def, i / 24))[def.trail]);
   const d = pts.map((p, i) => `${i ? 'L' : 'M'}${f(p[0])} ${f(p[1])}`).join(' ');
   return `<path d="${d}" fill="none" stroke="${C.trail}" stroke-width="1.6" stroke-dasharray="2 4" stroke-linecap="round" opacity=".55"/>`;
 }
