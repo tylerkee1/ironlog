@@ -10,8 +10,8 @@ const deg = (r) => r / D;
 const f = (n) => Math.round(n * 10) / 10;
 
 const C = {
-  body: '#ECECF2', far: '#77778A', metal: '#A3A3B3', accent: '#3A66F0', bench: '#2C2C36',
-  benchEdge: '#3D3D4A', cable: '#8A8A9C', floor: '#2A2A34', trail: '#FFC629',
+  body: '#B9DC8F', far: '#5E7A4A', metal: '#8FA582', accent: '#DCC85A', bench: '#2A3125',
+  benchEdge: '#3A4433', cable: '#6F8A5C', floor: '#2A3125', trail: '#D4704C',
 };
 const G = 160; // floor y
 
@@ -35,13 +35,13 @@ const headOf = (hip, t, h = 0) => add(shoulderOf(hip, t), v(t + h, 15));
 const ln = (p, q, w = 3, c = C.metal, extra = '') => `<line x1="${f(p[0])}" y1="${f(p[1])}" x2="${f(q[0])}" y2="${f(q[1])}" stroke="${c}" stroke-width="${w}" stroke-linecap="round" ${extra}/>`;
 const circ = (p, r, fill, extra = '') => `<circle cx="${f(p[0])}" cy="${f(p[1])}" r="${r}" fill="${fill}" ${extra}/>`;
 const rect = (x, y, w, h, fill = C.bench, rx = 3) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${fill}" stroke="${C.benchEdge}" stroke-width="1"/>`;
-const plate = (p, r = 17) => circ(p, r, C.accent, 'opacity="0.92"') + circ(p, r - 5, 'none', 'stroke="#000" stroke-opacity=".22" stroke-width="2"') + circ(p, 3, '#F4F4F8');
-const dbEnd = (p) => circ(p, 7, C.accent) + circ(p, 2.5, '#F4F4F8');
+const plate = (p, r = 17) => circ(p, r, C.accent, 'opacity="0.92"') + circ(p, r - 5, 'none', 'stroke="#000" stroke-opacity=".22" stroke-width="2"') + circ(p, 3, '#0F110D');
+const dbEnd = (p) => circ(p, 7, C.accent) + circ(p, 2.5, '#0F110D');
 const dbSide = (p) => ln(add(p, [-9, 0]), add(p, [9, 0]), 3, C.metal) + `<rect x="${f(p[0] - 13)}" y="${f(p[1] - 6.5)}" width="6" height="13" rx="2" fill="${C.accent}"/><rect x="${f(p[0] + 7)}" y="${f(p[1] - 6.5)}" width="6" height="13" rx="2" fill="${C.accent}"/>`;
 const cable = (p, q) => ln(p, q, 1.6, C.cable) + circ(q, 4.5, C.bench, `stroke="${C.metal}" stroke-width="1.5"`);
 const handle = (p, a = 90, len = 7) => ln(add(p, v(a, -len)), add(p, v(a, len)), 4, C.metal);
 const pad = (p, q, w = 9) => ln(p, q, w, C.bench) + ln(p, q, w - 4, C.benchEdge, 'stroke-opacity=".6"');
-const column = (x, top = 6, w = 14) => rect(x, top, w, G - top, '#1E1E26', 2);
+const column = (x, top = 6, w = 14) => rect(x, top, w, G - top, '#1C2219', 2);
 
 // ---------- figure solving
 function solve(def, P) {
@@ -113,7 +113,7 @@ function drawBody(def, J) {
     s += `<ellipse cx="${f(J.hip[0])}" cy="${f(J.hip[1] + 3)}" rx="22" ry="10" fill="${C.body}"/>`;
     s += seg(J.shF, J.elF, 8.5, C.body) + seg(J.elF, J.hF, 7, C.body);
     s += seg(J.shN, J.elN, 8.5, C.body) + seg(J.elN, J.hN, 7, C.body);
-    s += circ(J.head, 9.5, '#C9C9D3');
+    s += circ(J.head, 9.5, '#B9DC8F');
   }
   return s;
 }
@@ -128,7 +128,7 @@ defs['bench-press'] = {
   trail: 'hN', note: 'Bar path: lower to mid-chest, press up and back.',
   A: { at: ['hip', 96, 116], t: 180, a: [-80, -90], l: [15, 86] },
   B: { at: ['hip', 96, 116], t: 180, a: [24, -90], l: [15, 86] },
-  bg: () => ln([36, G], [36, 50], 4, '#3A3A46') + ln([36, 62], [46, 62], 4, '#3A3A46') + rect(26, 123, 108, 8) + ln([40, 131], [40, G], 4, C.bench) + ln([120, 131], [120, G], 4, C.bench),
+  bg: () => ln([36, G], [36, 50], 4, '#3A4433') + ln([36, 62], [46, 62], 4, '#3A4433') + rect(26, 123, 108, 8) + ln([40, 131], [40, G], 4, C.bench) + ln([120, 131], [120, G], 4, C.bench),
   fg: (J) => plate(J.hN),
 };
 
@@ -142,7 +142,7 @@ defs['bench-press'] = {
     B: { at: ['hip', ...hip], t, a: armIK(sh, add(sh, [11, -2]), -1), l: [8, 90] },
     bg: (J) => {
       const n = v(t - 90, 9);
-      return ln([60, G], [60, 26], 4, '#3A3A46') + ln([60, 36], [72, 36], 4, '#3A3A46') +
+      return ln([60, G], [60, 26], 4, '#3A4433') + ln([60, 36], [72, 36], 4, '#3A4433') +
         pad(add(add(J.hip, n), v(t, -8)), add(add(J.sh, n), v(t, 12)), 10) + rect(94, 124, 36, 8) + ln([112, 132], [112, G], 5, C.bench);
     },
     fg: (J) => plate(J.hN),
@@ -167,7 +167,7 @@ defs['lat-pulldown'] = {
   bg: () => rect(92, 122, 56, 9) + ln([120, 131], [120, G], 5, C.bench) + ln([120, 6], [120, 2], 6, C.metal),
   fg: (J) => {
     const y = (J.hN[1] + J.hF[1]) / 2;
-    return cable([120, y], [120, 8]) + ln([J.hF[0] - 10, y], [J.hN[0] + 10, y], 4.5, C.metal) + rect(98, 124, 44, 6, '#3A3A46');
+    return cable([120, y], [120, 8]) + ln([J.hF[0] - 10, y], [J.hN[0] + 10, y], 4.5, C.metal) + rect(98, 124, 44, 6, '#3A4433');
   },
 };
 
@@ -178,7 +178,7 @@ defs['lat-pulldown'] = {
     trail: 'hN', note: 'Pull to the lower ribs, squeeze, then stretch forward.',
     A: { at: ['hip', 82, 122], t: -73, a: [8, 6], ...legs },
     B: { at: ['hip', 82, 122], t: -94, a: [112, 2], ...legs },
-    bg: () => column(182) + rect(48, 128, 70, 8) + ln([60, 136], [60, G], 5, C.bench) + ln([106, 136], [106, G], 5, C.bench) + rect(162, 104, 6, 40, '#3A3A46', 2),
+    bg: () => column(182) + rect(48, 128, 70, 8) + ln([60, 136], [60, G], 5, C.bench) + ln([106, 136], [106, G], 5, C.bench) + rect(162, 104, 6, 40, '#3A4433', 2),
     fg: (J) => cable(J.hN, [184, 132]) + handle(J.hN, 90, 6),
   };
 }
@@ -235,7 +235,7 @@ defs['rdl'] = {
     bg: (J) => {
       const n = v(t - 90, 9);
       const r0 = add(add(hip, v(-45, 28)), v(45, 16)), r1 = add(add(hip, v(-45, 112)), v(45, 16));
-      return ln(r0, r1, 5, '#30303B') + ln(r0, [r0[0], G], 5, '#30303B') + pad(add(add(J.hip, n), v(t, -10)), add(add(J.sh, n), v(t, 10)), 11) + rect(56, 132, 40, 9) + ln([70, 141], [70, G], 6, C.bench);
+      return ln(r0, r1, 5, '#323B2D') + ln(r0, [r0[0], G], 5, '#323B2D') + pad(add(add(J.hip, n), v(t, -10)), add(add(J.sh, n), v(t, 10)), 11) + rect(56, 132, 40, 9) + ln([70, 141], [70, G], 6, C.bench);
     },
     fg: (J) => {
       const c = add(J.anN, v(-45, 6));
@@ -279,7 +279,7 @@ defs['calf-raise'] = {
   vb: '0 -24 240 190', trail: 'hip', note: 'Deep stretch at the bottom, pause at the top.',
   A: { at: ['toN', 128, 146], t: -90, a: [92, 90], l: [90, 90], ft: -22 },
   B: { at: ['toN', 128, 146], t: -90, a: [92, 90], l: [90, 90], ft: 36 },
-  bg: () => rect(104, 147, 64, G - 147, '#2A2A34', 3),
+  bg: () => rect(104, 147, 64, G - 147, '#2A3125', 3),
   fg: (J) => dbSide(J.hN),
 };
 
@@ -355,7 +355,7 @@ defs['overhead-triceps-ext'] = {
     trail: 'hip', note: 'Back flat on the pad; sink deep.',
     A: { at: ['hip', ...hipTop], t, a: [72, -100], l: legIK(hipTop, ankle), ft: -12 },
     B: { at: ['hip', ...hipBot], t, a: [72, -100], l: legIK(hipBot, ankle), ft: -12 },
-    bg: () => { const p = add(hipTop, v(t - 90, 18)); return ln(sub(p, v(68, 50)), add(p, v(68, 92)), 5, '#30303B'); },
+    bg: () => { const p = add(hipTop, v(t - 90, 18)); return ln(sub(p, v(68, 50)), add(p, v(68, 92)), 5, '#323B2D'); },
     fg: (J) => {
       const n = v(t - 90, 9);
       return pad(add(add(J.hip, n), v(t, -10)), add(add(J.sh, n), v(t, 10)), 10) + rect(f(J.sh[0] - 4), f(J.sh[1] - 10), 16, 8, C.accent, 3) +
@@ -406,7 +406,7 @@ defs['hanging-knee-raise'] = {
   vb: '0 0 240 200', floorY: 198, trail: 'knN', note: 'Curl the pelvis up — no swinging.',
   A: { at: ['hN', 120, 16], t: -91, a: [-90, -90], l: [92, 92] },
   B: { at: ['hN', 120, 16], t: -101, a: [-92, -90], l: [-18, 82] },
-  bg: () => ln([70, 14], [170, 14], 5, C.metal) + ln([70, 14], [70, 198], 5, '#30303B') + ln([170, 14], [170, 198], 5, '#30303B'),
+  bg: () => ln([70, 14], [170, 14], 5, C.metal) + ln([70, 14], [70, 198], 5, '#323B2D') + ln([170, 14], [170, 198], 5, '#323B2D'),
 };
 
 // ---------- public API
