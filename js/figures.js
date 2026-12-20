@@ -10,8 +10,8 @@ const deg = (r) => r / D;
 const f = (n) => Math.round(n * 10) / 10;
 
 const C = {
-  body: '#ECECF2', far: '#77778A', metal: '#A3A3B3', accent: '#FF6624', bench: '#2C2C36',
-  benchEdge: '#3D3D4A', cable: '#8A8A9C', floor: '#2A2A34', trail: '#FF6624',
+  body: '#ECECF2', far: '#77778A', metal: '#A3A3B3', accent: '#3A66F0', bench: '#2C2C36',
+  benchEdge: '#3D3D4A', cable: '#8A8A9C', floor: '#2A2A34', trail: '#FFC629',
 };
 const G = 160; // floor y
 

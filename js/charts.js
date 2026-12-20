@@ -41,11 +41,11 @@ export function mountLineChart(el, opts) {
       const d = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.date).toFixed(1)} ${Y(p.y).toFixed(1)}`).join(' ');
       marks += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2}" stroke-linejoin="round" stroke-linecap="round" ${s.dash ? 'stroke-dasharray="4 4"' : ''}/>`;
     }
-    if (s.dots !== false) for (const p of pts) marks += `<circle cx="${X(p.date)}" cy="${Y(p.y)}" r="${s.r || 4}" fill="${s.color}" stroke="#15151B" stroke-width="2" ${s.dotOpacity ? `opacity="${s.dotOpacity}"` : ''}/>`;
+    if (s.dots !== false) for (const p of pts) marks += `<circle cx="${X(p.date)}" cy="${Y(p.y)}" r="${s.r || 4}" fill="${s.color}" stroke="#1F2228" stroke-width="2" ${s.dotOpacity ? `opacity="${s.dotOpacity}"` : ''}/>`;
   }
 
   el.innerHTML = `<div class="readout"></div><div class="chart-wrap"><svg class="chart" viewBox="0 0 ${W} ${H}">${g}${ax}${marks}
-    <g class="cross" style="display:none"><line y1="${P.t}" y2="${H - P.b}" stroke="#55556a" stroke-width="1" stroke-dasharray="3 3"/>${series.map((s) => `<circle r="6" fill="${s.color}" stroke="#15151B" stroke-width="2.5"/>`).join('')}</g>
+    <g class="cross" style="display:none"><line y1="${P.t}" y2="${H - P.b}" stroke="#55556a" stroke-width="1" stroke-dasharray="3 3"/>${series.map((s) => `<circle r="6" fill="${s.color}" stroke="#1F2228" stroke-width="2.5"/>`).join('')}</g>
     <rect x="${P.l}" y="0" width="${W - P.l - P.r}" height="${H}" fill="transparent"/></svg></div>
     ${series.length > 1 ? `<div class="legend">${series.map((s) => `<span><i style="background:${s.color}"></i>${s.label}</span>`).join('')}</div>` : ''}`;
 

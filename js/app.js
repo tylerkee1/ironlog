@@ -41,7 +41,7 @@ const I = {
   yt: '<svg viewBox="0 0 24 24" width="20" height="20"><rect x="2.5" y="5.5" width="19" height="13" rx="4" fill="#FF3B30"/><path d="M10 9v6l5-3z" fill="#fff"/></svg>',
 };
 
-export const APP_VERSION = 'v7';
+export const APP_VERSION = 'v8';
 
 // ---------------------------------------------------------------- UI state
 const ui = { tab: 'today', dayId: null, progMode: 'exercises', weekOffset: 0, pickedToday: null };
@@ -102,7 +102,7 @@ function toast(html, cls = '', ms = 2600) {
 }
 
 function confetti(x, y) {
-  const colors = ['#FF6624', '#FFB347', '#FFFFFF', '#FF8A50', '#F5B83D'];
+  const colors = ['#3A66F0', '#FFC629', '#FFFFFF', '#8AA5FF', '#D5D8DD'];
   for (let i = 0; i < 28; i++) {
     const c = document.createElement('div'); c.className = 'confetti';
     c.style.background = colors[i % colors.length]; c.style.left = x + 'px'; c.style.top = y + 'px';
@@ -255,7 +255,7 @@ function summaryCard(s, d) {
   const pct = total ? done / total : 0; const C = 2 * Math.PI * 24;
   const mins = sessionMinutes(s); const showTime = sessionHasWork(s);
   return `<div class="card summary" id="summary">
-    <div class="ring"><svg viewBox="0 0 58 58"><circle cx="29" cy="29" r="24" stroke="#262630" stroke-width="6" fill="none"/><circle cx="29" cy="29" r="24" stroke="var(--accent)" stroke-width="6" fill="none" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}" style="transition:stroke-dashoffset .6s cubic-bezier(.2,1,.3,1)"/></svg><div class="lbl">${Math.round(pct * 100)}%</div></div>
+    <div class="ring"><svg viewBox="0 0 58 58"><circle cx="29" cy="29" r="24" stroke="#0B0D10" stroke-width="6" fill="none"/><circle cx="29" cy="29" r="24" stroke="var(--accent)" stroke-width="6" fill="none" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}" style="transition:stroke-dashoffset .6s cubic-bezier(.2,1,.3,1)"/></svg><div class="lbl">${Math.round(pct * 100)}%</div></div>
     <div class="stat-row grow"><div class="stat"><b>${done}/${total}</b><span>Sets</span></div><div class="stat"><b>${fmtInt(vol)}</b><span>Volume lb</span></div><button class="stat" ${showTime ? 'data-dur style="text-align:left"' : ''}><b>${showTime ? fmtMins(mins) : prs}</b><span>${showTime ? (mins == null ? 'Set time ✎' : 'Time ✎') : 'PRs'}</span></button></div></div>`;
 }
 
@@ -278,7 +278,7 @@ function exCard(s, row, idx) {
       ${x.done && x.pr ? '<span class="pr-badge">PR</span>' : ''}
     </div>`;
   }).join('');
-  const lastTxt = last ? doneSets(last.entry).map((x) => `${x.warmup ? '<span style="color:#F5B83D">' : ''}${fmtW(x.w)}×${x.r}${x.warmup ? '</span>' : ''}`).join(', ') : '';
+  const lastTxt = last ? doneSets(last.entry).map((x) => `${x.warmup ? '<span style="color:var(--gold)">' : ''}${fmtW(x.w)}×${x.r}${x.warmup ? '</span>' : ''}`).join(', ') : '';
   const sugHTML = sug ? `<div class="target ${sug.kind === 'up' ? 'up' : ''}"><div class="t-ico">${sug.kind === 'up' ? I.up : I.target}</div><div class="grow"><b>${esc(sug.headline)}</b><span>${esc(sug.detail)}</span></div>${sug.weight != null && entry.sets.some((x) => !x.done && !x.warmup) ? '<button class="apply" data-act="apply">Apply</button>' : ''}</div>` : '';
   return `<section class="card ex ${complete ? 'complete' : ''}" data-ex="${item.exId}">
     <div class="ex-head"><div class="ex-num">${complete ? '✓' : idx + 1}</div>
@@ -669,8 +669,8 @@ function openExerciseDetail(exId) {
     const pts = h.filter((x) => x.top);
     mountLineChart($('#exchart', sh), {
       series: [
-        { label: 'Top set weight', color: '#FF6624', points: pts.map((x) => ({ date: x.session.date, y: x.top.w })) },
-        { label: 'Estimated 1RM', color: '#338CED', points: pts.map((x) => ({ date: x.session.date, y: Math.round(x.best1rm) })) },
+        { label: 'Top set weight', color: '#5B82FF', points: pts.map((x) => ({ date: x.session.date, y: x.top.w })) },
+        { label: 'Estimated 1RM', color: '#C98A00', points: pts.map((x) => ({ date: x.session.date, y: Math.round(x.best1rm) })) },
       ],
       readout: (d) => {
         const x = pts.find((p) => p.session.date === d); if (!x) return '';
@@ -743,8 +743,8 @@ function renderBody() {
   mountLineChart($('#bwchart'), {
     empty: 'Log a few weigh-ins to see your trend.', minPad: 1,
     series: [
-      { label: 'Daily weight', color: '#77778A', line: false, r: 3.5, points: roll.map((p) => ({ date: p.date, y: p.w })) },
-      { label: '7-day average', color: '#FF6624', dots: false, width: 2.5, points: roll.map((p) => ({ date: p.date, y: +p.avg.toFixed(2) })) },
+      { label: 'Daily weight', color: '#7A818B', line: false, r: 3.5, points: roll.map((p) => ({ date: p.date, y: p.w })) },
+      { label: '7-day average', color: '#5B82FF', dots: false, width: 2.5, points: roll.map((p) => ({ date: p.date, y: +p.avg.toFixed(2) })) },
     ],
     readout: (d) => { const p = roll.find((q) => q.date === d); return p ? `<div class="r"><span>${fmtDate(d)}</span><b>${fmtW(p.w)}</b></div><div class="r"><span>7-day avg</span><b>${p.avg.toFixed(1)}</b></div>` : ''; },
   });
@@ -771,9 +771,9 @@ $('#view').addEventListener('click', (e) => {
 
 // ================================================================= FOOD
 const MACROS = [
-  { k: 'p', name: 'Protein', color: '#338CED' },
+  { k: 'p', name: 'Protein', color: '#5B82FF' },
   { k: 'c', name: 'Carbs', color: '#00A888' },
-  { k: 'f', name: 'Fat', color: '#D28E05' },
+  { k: 'f', name: 'Fat', color: '#C98A00' },
 ];
 const r0 = (n) => Math.round(n);
 const fmtQty = (q) => (q === 0.5 ? '½' : q === 0.25 ? '¼' : q === 0.75 ? '¾' : q === 1.5 ? '1½' : String(Math.round(q * 100) / 100));
