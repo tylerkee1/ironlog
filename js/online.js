@@ -17,7 +17,7 @@ function brandOf(p) {
   return b && b === b.toLowerCase() ? title(b) : b;
 }
 
-/** Turn an Open Food Facts product into an IronLog food (per serving when known, else per 100 g). */
+/** Turn an Open Food Facts product into an Kettle food (per serving when known, else per 100 g). */
 export function normalize(p) {
   const n = p.nutriments || {};
   let name = String(p.product_name || '').replace(/\s+/g, ' ').trim();

@@ -41,7 +41,7 @@ const I = {
   yt: '<svg viewBox="0 0 24 24" width="20" height="20"><rect x="2.5" y="5.5" width="19" height="13" rx="4" fill="#FF3B30"/><path d="M10 9v6l5-3z" fill="#fff"/></svg>',
 };
 
-export const APP_VERSION = 'v13';
+export const APP_VERSION = 'v14';
 
 // ---------------------------------------------------------------- UI state
 const ui = { tab: 'today', dayId: null, progMode: 'exercises', weekOffset: 0, pickedToday: null };
@@ -966,7 +966,7 @@ function openScanner(meal) {
     } catch (e) {
       if (done) return;
       const n = e?.name;
-      msg(n === 'NotAllowedError' ? 'Camera access is off for IronLog. Allow it when asked, or turn it on in iPhone Settings › Safari › Camera. You can also type the number.'
+      msg(n === 'NotAllowedError' ? 'Camera access is off for Kettle. Allow it when asked, or turn it on in iPhone Settings › Safari › Camera. You can also type the number.'
         : n === 'NotFoundError' || n === 'NotSupportedError' || n === 'OverconstrainedError' ? 'No camera found on this device. Type the barcode number instead.'
         : stream ? 'The barcode reader didn’t load. Check your connection, or type the number.' : 'Couldn’t start the camera. Type the barcode number instead.');
     }
@@ -1002,7 +1002,7 @@ async function handleBarcode(code, meal) {
   }
   const offline = r?.error || navigator.onLine === false;
   openSheet(`${sheetHead(offline ? 'Couldn’t look it up' : 'Not in the database yet', `Barcode ${esc(code)}${r?.name ? ` · ${esc(r.name)}` : ''}`)}
-    <p class="muted" style="margin:4px 0 16px;line-height:1.5">${offline ? 'You look offline, or the food database didn’t answer. Try again in a moment.' : r?.name ? 'This product is listed but has no nutrition info. Add it once from the label and it will scan instantly from now on.' : 'Add it once from the nutrition label. IronLog remembers the barcode, so next time it scans instantly.'}</p>
+    <p class="muted" style="margin:4px 0 16px;line-height:1.5">${offline ? 'You look offline, or the food database didn’t answer. Try again in a moment.' : r?.name ? 'This product is listed but has no nutrition info. Add it once from the label and it will scan instantly from now on.' : 'Add it once from the nutrition label. Kettle remembers the barcode, so next time it scans instantly.'}</p>
     ${offline ? '<button class="btn" id="nf-retry">Try again</button><div class="spacer"></div>' : '<button class="btn" id="nf-add">＋ Add it from the label</button><div class="spacer"></div>'}
     <button class="btn secondary sm" id="nf-scan">📷 Scan something else</button>`,
   (sh, close) => {
@@ -1137,7 +1137,7 @@ function renderPlan() {
         <button class="mini-btn" data-mv="${d.id}|${i}|1" ${i === d.items.length - 1 ? 'disabled' : ''} aria-label="Move down">${I.down}</button></div>`; }).join('')}
         <button class="list-row" data-additem="${d.id}" style="color:var(--accent);font-weight:700;justify-content:center">+ Add exercise</button></div>`).join('')}
     <div class="spacer"></div><button class="btn secondary" id="settings2">${'Settings, backup & restore'}</button>
-    <p class="muted small" style="text-align:center;margin-top:14px">IronLog ${APP_VERSION}</p>`;
+    <p class="muted small" style="text-align:center;margin-top:14px">Kettle ${APP_VERSION}</p>`;
 }
 
 $('#view').addEventListener('click', (e) => {
@@ -1270,7 +1270,7 @@ function openSettings() {
     <p class="muted small">Everything is stored on this device only. Export a backup now and then — and before switching phones.</p>
     <div class="section-title">Danger zone</div>
     <button class="btn danger sm" id="reset">Reset everything to the starting plan</button>
-    <p class="muted small" style="text-align:center;margin-top:18px">IronLog ${APP_VERSION} · works offline · ${sortedSessions().length} workouts · ${state.bodyweight.length} weigh-ins</p>`,
+    <p class="muted small" style="text-align:center;margin-top:18px">Kettle ${APP_VERSION} · works offline · ${sortedSessions().length} workouts · ${state.bodyweight.length} weigh-ins</p>`,
   (sh, close) => {
     const upd = () => { st.restCompound = +$('#s-comp', sh).value; st.restIsolation = +$('#s-iso', sh).value; st.restWarmup = +$('#s-wu', sh).value; save(true); };
     ['#s-comp', '#s-iso', '#s-wu'].forEach((id) => $(id, sh).addEventListener('change', upd));
@@ -1281,7 +1281,7 @@ function openSettings() {
       const file = ev.target.files[0]; if (!file) return;
       try {
         const data = JSON.parse(await file.text());
-        if (!data || !data.exercises || !data.routine || !Array.isArray(data.sessions)) throw new Error('Not an IronLog backup');
+        if (!data || !data.exercises || !data.routine || !Array.isArray(data.sessions)) throw new Error('Not an Kettle backup');
         confirmSheet('Replace all data?', `This backup has ${data.sessions.length} sessions and ${(data.bodyweight || []).length} weigh-ins. It will replace what's on this device.`, 'Import', () => {
           replaceState(data); ui.pickedToday = null; close(); render(); toast('Backup restored ✓');
         }, false);
@@ -1295,11 +1295,11 @@ function openSettings() {
 }
 
 async function exportData() {
-  const json = JSON.stringify({ ...state, exportedAt: new Date().toISOString(), app: 'IronLog' }, null, 2);
-  const name = `ironlog-backup-${today()}.json`;
+  const json = JSON.stringify({ ...state, exportedAt: new Date().toISOString(), app: 'Kettle' }, null, 2);
+  const name = `kettle-backup-${today()}.json`;
   const file = new File([json], name, { type: 'application/json' });
   try {
-    if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: 'IronLog backup' }); return; }
+    if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: 'Kettle backup' }); return; }
   } catch (e) { if (e.name === 'AbortError') return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);

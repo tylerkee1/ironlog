@@ -1,11 +1,11 @@
-# IronLog — workout tracker
+# Kettle — workout tracker
 
 A mobile-first PWA for a 4-day Upper/Lower hypertrophy split with double progression.
 Plain HTML/CSS/JS with no build step and no dependencies. All data lives in `localStorage` on your phone.
 
 **Live:** https://tylerkee1.github.io/ironlog/
 
-<img src="docs/screenshot.png" width="320" alt="IronLog workout screen">
+<img src="docs/screenshot.png" width="320" alt="Kettle workout screen">
 
 ## Files
 | Path | What it is |
@@ -35,7 +35,7 @@ python3 -m http.server 8000   # then open http://localhost:8000
 (Opening `index.html` directly with `file://` won't work because ES modules and the service worker need http.)
 
 ## Deploying updates
-After changing any file, bump `VERSION` in `sw.js` (e.g. `ironlog-v2`). Phones then fetch the new version.
+After changing any file, bump `VERSION` in `sw.js` (e.g. `kettle-v15`). Phones then fetch the new version.
 The app checks for updates whenever it comes to the foreground and reloads itself once a new version is ready. The version number is shown at the bottom of the Plan tab.
 
 ## Backups

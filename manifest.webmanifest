@@ -1,6 +1,6 @@
 {
-  "name": "IronLog — Workout Tracker",
-  "short_name": "IronLog",
+  "name": "Kettle — Workout Tracker",
+  "short_name": "Kettle",
   "description": "Upper/Lower hypertrophy tracker with double progression, rest timer and bodyweight log.",
   "start_url": "./",
   "scope": "./",
