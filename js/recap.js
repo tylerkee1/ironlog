@@ -1,11 +1,10 @@
 // Weekly recap ("Wrapped"): a full-screen story of the past 7 days (Saturday → Friday).
 // Opens by itself the first time the app is opened from Saturday 8 AM on; any week can be replayed from Progress.
-import { state, save, addDays, parseYmd, ymd, fmtDate, sortedSessions, workingSets, sessionMinutes, ex, day, bwRolling, e1rm, fmtW, fmtInt, sessionVolume } from './store.js';
+import { state, save, addDays, parseYmd, ymd, fmtDate, sortedSessions, workingSets, sessionMinutes, ex, day, bwRolling, e1rm, fmtW, fmtInt, sessionVolume, sum } from './store.js';
 import * as nut from './nutrition.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const int = fmtInt;
-const sum = (a, f) => a.reduce((t, x) => t + f(x), 0);
 
 /** The Friday that ends the most recent recap week, given "now" (recaps unlock Saturday 08:00 local). */
 export function latestRecapEnd(now = new Date()) {
@@ -35,7 +34,7 @@ export function recapData(end) {
   const top = lifts.sort((a, b) => b.e1 - a.e1)[0] || null;
 
   // food
-  const g = nut.targets(), days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const g = nut.targets(end), days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   const st = days.map((d) => ({ d, ...nut.status(d) }));
   const logged = st.filter((x) => x.n);
   const avgCal = logged.length ? sum(logged, (x) => x.t.cal) / logged.length : 0;
@@ -68,8 +67,8 @@ function focusTip(R) {
   if (R.food.logged < 5) tips.push([3, 'Log food on more days — aim for every day.']);
   else if (R.food.pHit < 5) tips.push([2.5, `Protein: hit ${R.food.goalP} g on 5+ days (you hit ${R.food.pHit}).`]);
   else if (R.food.calHit < 5) tips.push([2, `Calories: land in range on 5+ days (you hit ${R.food.calHit}).`]);
-  if (R.body.change != null && R.body.change < R.body.lo) tips.push([2.2, 'Weight is climbing slower than planned — add ~200 cal a day.']);
-  if (R.body.change != null && R.body.change > R.body.hi + 0.25) tips.push([2.1, 'Weight is climbing fast — trim ~150 cal a day.']);
+  if (R.body.change != null && R.body.change < R.body.lo) tips.push([2.2, state.settings.autoCal === false ? 'Weight is climbing slower than planned — add ~200 cal a day.' : 'Weight is climbing slower than planned — hit your calorie target every day.']);
+  if (R.body.change != null && R.body.change > R.body.hi + 0.25) tips.push([2.1, state.settings.autoCal === false ? 'Weight is climbing fast — trim ~150 cal a day.' : 'Weight is climbing fast — stay close to your calorie target.']);
   if (R.body.n < 4) tips.push([1, 'Weigh in at least 4 mornings so the trend means something.']);
   tips.sort((a, b) => b[0] - a[0]);
   return tips[0]?.[1] || 'Everything on target. Same again next week — and add a rep where you can.';

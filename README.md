@@ -14,6 +14,7 @@ Plain HTML/CSS/JS with no build step and no dependencies. All data lives in `loc
 | `css/app.css` | All styles (dark theme, accent `#FF6624`) |
 | `js/data.js` | **Seed data**: exercise library (cues, mistakes, muscles), routine, and history |
 | `js/store.js` | Persistence plus the logic for double progression, PRs, weekly volume and the bodyweight rolling average |
+| `js/coach.js` | Stall detection, plates and warm-up ramps, PR marks, automatic calorie target |
 | `js/figures.js` | Animated SVG exercise illustrations (a posable figure, start ⇄ end) |
 | `js/charts.js` | Tiny SVG line chart with a tap/drag readout |
 | `js/app.js` | Screens: Workout, Progress, Body, Plan, plus the sheets and the rest timer |

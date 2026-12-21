@@ -12,7 +12,20 @@ export function food() {
 export const dayLog = (date) => food().days[date] || [];
 export const allFoods = () => [...food().custom, ...FOODS];
 export const findFood = (id) => allFoods().find((x) => x.id === id);
-export const targets = () => state.settings.nutrition;
+/** The targets that applied on a date, so changing them never re-grades days already logged. */
+export function targets(date = ymd()) {
+  const log = state.settings.targetLog;
+  if (!log?.length || date >= log.at(-1).from) return state.settings.nutrition;
+  let cur = log[0]; for (const t of log) if (t.from <= date) cur = t;
+  return cur;
+}
+/** Change the targets from `date` on (default: today). */
+export function setTargets({ cal, p, c, f }, date = ymd()) {
+  const st = state.settings, next = { cal, p, c, f };
+  const log = st.targetLog?.length ? st.targetLog : [{ from: '0000-00-00', ...st.nutrition }];
+  st.targetLog = [...log.filter((t) => t.from < date), { from: date, ...next }];
+  st.nutrition = next; st.calSince = date;
+}
 const uid = () => Math.random().toString(36).slice(2, 10);
 const r1 = (n) => Math.round(n * 10) / 10;
 
@@ -62,10 +75,31 @@ export function copyMeal(fromDate, toDate, meal) {
   return items.length;
 }
 
+// ---------- saved meals
+export const savedMeals = () => (food().meals ||= []);
+const mealItem = ({ foodId, name, serving, qty, cal, p, c, f }) => ({ foodId, name, serving, qty, cal, p, c, f });
+export const mealCals = (m) => m.items.reduce((t, e) => t + e.cal * e.qty, 0);
+export const mealProtein = (m) => m.items.reduce((t, e) => t + e.p * e.qty, 0);
+/** Save a list of logged entries as a one-tap meal. The same name replaces the older one. */
+export function saveMeal(name, slot, entries) {
+  const f = food(), same = savedMeals().find((m) => m.name.toLowerCase() === name.toLowerCase());
+  const meal = { id: same?.id || `meal-${uid()}`, name, slot, items: entries.map(mealItem) };
+  f.meals = [meal, ...f.meals.filter((m) => m !== same)];
+  return meal;
+}
+/** Log every item of a saved meal; returns the new entry ids (for undo). */
+export function logMeal(date, id, slot) {
+  const m = savedMeals().find((x) => x.id === id); if (!m) return [];
+  return m.items.map((it) => { const e = { ...it, id: uid(), meal: slot, ts: Date.now() }; (food().days[date] ||= []).push(e); return e.id; });
+}
+export function removeMeal(id) { food().meals = savedMeals().filter((m) => m.id !== id); }
+const sig = (list) => list.map((e) => `${e.name}|${e.qty}|${e.cal}`).sort().join('\n');
+export const isSavedMeal = (entries) => savedMeals().some((m) => sig(m.items) === sig(entries));
+
 // ---------- goals
 // Bulking: calories count as hit between 95% and 115% of target; protein at ~100%; "dialed" = all 3 macros within ±10%.
 export function status(date) {
-  const t = totals(date), g = targets(), n = dayLog(date).length;
+  const t = totals(date), g = targets(date), n = dayLog(date).length;
   const calHit = n > 0 && t.cal >= g.cal * 0.95 && t.cal <= g.cal * 1.15;
   const pHit = n > 0 && t.p >= g.p * 0.98;
   const dialed = n > 0 && [['p', g.p], ['c', g.c], ['f', g.f]].every(([k, v]) => v > 0 && Math.abs(t[k] - v) / v <= 0.1);

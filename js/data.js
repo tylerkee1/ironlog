@@ -177,5 +177,5 @@ export const DEFAULT_SETTINGS = {
   restCompound: 150, restIsolation: 75, restWarmup: 60,
   sound: true, vibrate: true, wakeLock: true,
   nutrition: { cal: 3000, p: 170, c: 375, f: 90 },
-  gainTarget: [0.5, 1],
+  gainTarget: [0.5, 1], autoCal: true,
 };

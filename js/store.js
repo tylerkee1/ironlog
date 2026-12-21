@@ -157,6 +157,7 @@ export const fmtInt = (n) => intFmt.format(Math.round(n));
 export const weekStart = (s) => { const d = parseYmd(s); const wd = (d.getDay() + 6) % 7; d.setDate(d.getDate() - wd); return ymd(d); };
 
 // ---------- numbers
+export const sum = (list, f) => list.reduce((t, x, i) => t + f(x, i), 0);
 export const fmtW = (w) => (w == null || w === '' ? '–' : (Math.round(w * 100) / 100).toString());
 export const e1rm = (w, r) => (!w || !r ? 0 : r === 1 ? w : w * (1 + r / 30)); // Epley
 
@@ -175,12 +176,15 @@ export function sortedSessions() {
 export const entryVolume = (e) => workingSets(e).reduce((a, x) => a + (x.w || 0) * (x.r || 0), 0) * (ex(e.exId)?.perSide ? 2 : 1);
 export const sessionVolume = (s) => s.entries.reduce((a, e) => a + entryVolume(e), 0);
 
-/** Most recent previous entry for an exercise, excluding a given session. */
-export function lastEntry(exId, excludeSessionId) {
+/**
+ * Most recent previous entry for an exercise, excluding a given session. Lighter (deload) sessions are skipped, so the
+ * next normal session picks up where you left off. `before` limits it to earlier dates.
+ */
+export function lastEntry(exId, excludeSessionId, before = null) {
   const list = sortedSessions();
   for (let i = list.length - 1; i >= 0; i--) {
-    if (list[i].id === excludeSessionId) continue;
-    const e = list[i].entries.find((x) => x.exId === exId && doneSets(x).length);
+    if (list[i].id === excludeSessionId || (before && list[i].date >= before)) continue;
+    const e = list[i].entries.find((x) => x.exId === exId && !x.deload && doneSets(x).length);
     if (e) return { session: list[i], entry: e };
   }
   return null;
@@ -298,12 +302,34 @@ export function syncSessionToRoutine(s) {
   for (const item of d.items) {
     if ((s.skipped || []).includes(item.exId)) continue;
     if (s.entries.some((e) => e.exId === item.exId || e.sub === item.exId)) continue;
-    s.entries.push({ exId: item.exId, sets: prefillSets(item, s.id) });
+    const entry = { exId: item.exId, sets: prefillSets(item, s.id) };
+    if (inDeload(s.date)) lighten(entry, item, s.id);
+    s.entries.push(entry);
   }
 }
 
-export function prefillSets(item, sessionId) {
-  const last = lastEntry(item.exId, sessionId);
+// ---------- lighter sessions (deload)
+export const inDeload = (date) => !!state.deload && date >= state.deload.from && date <= state.deload.to;
+/** About 90% of a weight, rounded to something loadable. */
+export function lighterWeight(w) {
+  const step = w < 30 ? 2.5 : 5, x = Math.round(w * 0.9 / step) * step;
+  return Math.max(0, x < w ? x : w - step);
+}
+/** Turn an exercise into a lighter session: sets not done yet drop to ~90% of last time's top weight, bottom of the rep range. */
+export function lighten(entry, item, sessionId) {
+  const last = lastEntry(entry.exId, sessionId); if (!last) return;
+  const top = Math.max(0, ...workingSets(last.entry).map((x) => x.w));
+  entry.deload = true;
+  for (const x of entry.sets) if (!x.done && !x.warmup) { x.w = lighterWeight(top); x.r = item.repMin; }
+}
+export function unlighten(entry, item, sessionId) {
+  delete entry.deload;
+  const normal = prefillSets(item, sessionId).filter((x) => !x.warmup); let j = 0;
+  for (const x of entry.sets) if (!x.warmup) { if (!x.done) { x.w = normal[j]?.w ?? x.w; x.r = normal[j]?.r ?? x.r; } j++; }
+}
+
+export function prefillSets(item, sessionId, before = null) {
+  const last = lastEntry(item.exId, sessionId, before);
   const sets = [];
   if (last) {
     const prev = doneSets(last.entry);

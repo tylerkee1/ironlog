@@ -114,6 +114,9 @@ export function merge(local, remote) {
   const custom = new Map();
   for (const c of [...(fo.custom || []), ...(fn.custom || [])]) custom.set(c.id, c);
   out.food.custom = [...custom.values()];
+  const meals = new Map();
+  for (const m of [...(fo.meals || []), ...(fn.meals || [])]) meals.set(m.id, m);
+  out.food.meals = [...meals.values()];
   out.food.favorites = [...new Set([...(fn.favorites || []), ...(fo.favorites || [])])];
   out.food.recent = [...new Set([...(fn.recent || []), ...(fo.recent || [])])].slice(0, 30);
 
