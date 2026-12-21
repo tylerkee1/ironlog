@@ -16,7 +16,6 @@ import * as push from './push.js';
 import * as coach from './coach.js';
 import { I } from './icons.js';
 import * as focus from './focus.js';
-import * as chat from './chat.js';
 import { openRecap, openLatestRecap, maybeAutoRecap, recapWeeks, recapData } from './recap.js';
 const recapWeeksLast7 = () => recapData(ymd(new Date()));
 
@@ -32,7 +31,7 @@ const LEG_MUSCLES = new Set(['quads', 'hamstrings', 'glutes', 'calves']);
 const sideWord = (e) => (LEG_MUSCLES.has(e.muscles?.[0]) ? 'leg' : 'arm');
 
 
-export const APP_VERSION = 'v21';
+export const APP_VERSION = 'v22';
 
 // ---------------------------------------------------------------- UI state
 const ui = { tab: 'today', dayId: null, progMode: 'exercises', weekOffset: 0, pickedToday: null };
@@ -60,7 +59,7 @@ document.addEventListener('click', (e) => { const b = e.target.closest('[data-ta
 function render() {
   const v = $('#view');
   v.style.animation = 'none'; void v.offsetWidth; v.style.animation = '';
-  ({ today: renderToday, history: renderProgress, food: renderFood, body: renderBody, plan: renderPlan, coach: chat.renderCoach })[ui.tab]();
+  ({ today: renderToday, history: renderProgress, food: renderFood, body: renderBody, plan: renderPlan })[ui.tab]();
   focus.refresh();
 }
 
@@ -289,7 +288,7 @@ function renderToday() {
 
   $('#view').innerHTML = `
     <div class="hdr"><div><div class="eyebrow">${WDL[wd]} · ${fmtDate(t)}</div><h1>${d ? esc(d.name) : 'Rest day'}</h1>
-      ${d ? (() => { const rows = sessionItems(s); const sw = rows.filter((r) => r.sub || r.added).length; return `<div class="sub">${rows.length} exercises · ${rows.reduce((a, r) => a + +r.item.sets, 0)} working sets${sw ? ` · ${sw} changed today` : ''}</div>`; })() : ''}</div><button class="plan-btn" data-tab="plan">${I.list}Plan</button></div>
+      ${d ? (() => { const rows = sessionItems(s); const sw = rows.filter((r) => r.sub || r.added).length; return `<div class="sub">${rows.length} exercises · ${rows.reduce((a, r) => a + +r.item.sets, 0)} working sets${sw ? ` · ${sw} changed today` : ''}</div>`; })() : ''}</div></div>
     <div class="days">${chips}</div>${body}`;
   const on = $('.day-chip.on'); on?.scrollIntoView({ inline: 'center', block: 'nearest' });
   keepAwake(!!(s && s.startedAt && !s.finishedAt));
@@ -1524,7 +1523,7 @@ function openTargets(after) {
 
 // ================================================================= PLAN
 function renderPlan() {
-  $('#view').innerHTML = `<div class="hdr"><div><div class="eyebrow">Upper / Lower · double progression</div><h1>Plan</h1></div><div class="row"><button class="icon-btn plain" id="settings" aria-label="Settings">${I.gear}</button><button class="plan-btn" data-tab="today">Done</button></div></div>
+  $('#view').innerHTML = `<div class="hdr"><div><div class="eyebrow">Upper / Lower · double progression</div><h1>Plan</h1></div><div class="row"><button class="icon-btn plain" id="settings" aria-label="Settings">${I.gear}</button></div></div>
     ${state.routine.map((d) => `<div class="section-title"><span>${esc(d.name)} · ${d.weekday != null ? WDL[d.weekday] : 'Any day'}</span><button class="chip" data-dayedit="${d.id}">Edit day</button></div>
       <div class="card flat">${d.items.map((it, i) => { const e = ex(it.exId); if (!e) return ''; return `<div class="list-row">
         <div class="thumb">${figureSVG(e.illus, 0.5)}</div>
@@ -1784,7 +1783,7 @@ async function exportData() {
 }
 
 // ================================================================= boot
-const BUSY = '.sheet-wrap, .wrapd, .fx, .rest, .prx, .chat-live'; // never reload or change targets underneath these
+const BUSY = '.sheet-wrap, .wrapd, .fx, .rest, .prx'; // never reload or change targets underneath these
 focus.initFocus({
   session: currentSession, timer: () => timer, tick: tickTimer, stopTimer, adjust: adjustTimer, awake: () => keepAwake(!!currentSession()?.startedAt),
   render, save, haptic, num, side: sideWord, confetti, prSound: () => sound('pr'),
@@ -1792,7 +1791,7 @@ focus.initFocus({
   light: (id) => { const r = todayRow(id); lighten(r.entry, r.item, currentSession().id); save(); haptic(10); },
   log: (entry, i, w, r) => commitSet(currentSession(), entry, i, w, r), unlog: unlogSet,
 });
-chat.initChat({ view: $('#view'), openSheet, sheetHead, confirmSheet, toast, haptic });
+for (const k of ['kettle.ai', 'kettle.chat']) localStorage.removeItem(k); // left over from the coach in v21
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   tickTimer();
@@ -1808,7 +1807,7 @@ sync.initSync({
 });
 
 const startTab = new URLSearchParams(location.search).get('tab');
-setTab(['today', 'history', 'food', 'body', 'plan', 'coach'].includes(startTab) ? startTab : 'today');
+setTab(['today', 'history', 'food', 'body', 'plan'].includes(startTab) ? startTab : 'today');
 if (ui.tab === 'today') focus.resume();
 save(true); // baseline, so the first real change counts as one
 const fromNotification = () => { if (!openLatestRecap()) { ui.progMode = 'sessions'; setTab('history'); } };

@@ -37,6 +37,4 @@ export const I = {
   disc: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.2"/><path d="M12 6.5A5.5 5.5 0 0 1 17.5 12"/></svg>',
   side: '<svg viewBox="0 0 24 24"><path d="M12 4v16M8.5 8L4.5 12l4 4M15.5 8l4 4-4 4"/></svg>',
   shrink: '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',
-  send: '<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
-  stop: '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>',
 };
