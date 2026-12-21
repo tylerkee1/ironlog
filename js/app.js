@@ -1,7 +1,7 @@
 import {
   state, save, replaceState, resetState, ymd, addDays, fmtDate, parseYmd, fmtW, e1rm, ex, day, doneSets, workingSets,
   sortedSessions, lastEntry, exerciseHistory, bests, suggestion, restFor, getSession, pruneDrafts, weeklyVolume, weekStart,
-  bwSorted, bwRolling, sessionHasWork, sessionItems, rangeFor, prefillSets, sessionMinutes, fmtMins,
+  bwSorted, bwRolling, sessionHasWork, sessionItems, rangeFor, prefillSets, sessionMinutes, fmtMins, fmtInt, sessionVolume, onSaveFailed,
 } from './store.js';
 import { MUSCLES } from './data.js';
 import { mountFigure, figureSVG, FIGURE_KEYS, FIGURE_LABELS, figureNote } from './figures.js';
@@ -11,7 +11,8 @@ import { MEALS } from './foods.js';
 import { searchOnline, lookupBarcode } from './online.js';
 import { getDetector, startCamera, stopCamera, scanLoop, setTorch, hasTorch, codeVariants } from './scanner.js';
 import * as sync from './sync.js';
-import { openRecap, maybeAutoRecap, recapWeeks, recapData } from './recap.js';
+import * as push from './push.js';
+import { openRecap, openLatestRecap, maybeAutoRecap, recapWeeks, recapData } from './recap.js';
 const recapWeeksLast7 = () => recapData(ymd(new Date()));
 
 // ---------------------------------------------------------------- helpers
@@ -22,7 +23,6 @@ const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const WDL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const fmtClock = (s) => `${Math.floor(s / 60)}:${String(Math.max(0, Math.floor(s % 60))).padStart(2, '0')}`;
 const num = (v) => (v === '' || v == null || isNaN(+v) ? '' : +v);
-const fmtInt = (n) => Math.round(n).toLocaleString('en-US');
 const LEG_MUSCLES = new Set(['quads', 'hamstrings', 'glutes', 'calves']);
 const sideWord = (e) => (LEG_MUSCLES.has(e.muscles?.[0]) ? 'leg' : 'arm');
 
@@ -48,7 +48,7 @@ const I = {
   yt: '<svg viewBox="0 0 24 24" width="20" height="20"><rect x="2.5" y="5.5" width="19" height="13" rx="4" fill="#FF3B30"/><path d="M10 9v6l5-3z" fill="#fff"/></svg>',
 };
 
-export const APP_VERSION = 'v18';
+export const APP_VERSION = 'v19';
 
 // ---------------------------------------------------------------- UI state
 const ui = { tab: 'today', dayId: null, progMode: 'exercises', weekOffset: 0, pickedToday: null };
@@ -298,7 +298,7 @@ function nextScheduled(from) {
 function summaryCard(s, d) {
   const total = s.entries.reduce((a, e) => a + e.sets.filter((x) => !x.warmup).length, 0);
   const done = s.entries.reduce((a, e) => a + workingSets(e).length, 0);
-  const vol = s.entries.reduce((a, e) => a + workingSets(e).reduce((b, x) => b + x.w * x.r * (ex(e.exId)?.perSide ? 2 : 1), 0), 0);
+  const vol = sessionVolume(s);
   const prs = s.entries.reduce((a, e) => a + e.sets.filter((x) => x.done && x.pr).length, 0);
   const pct = total ? done / total : 0; const C = 2 * Math.PI * 24;
   const mins = sessionMinutes(s); const showTime = sessionHasWork(s);
@@ -458,7 +458,7 @@ function finishWorkout() {
   if (!s.startedAt) { const ts = s.entries.flatMap((e) => e.sets.filter((x) => x.done && x.ts).map((x) => x.ts)); if (ts.length) s.startedAt = Math.min(...ts); }
   save(true); keepAwake(false); stopTimer();
   const sets = s.entries.reduce((a, e) => a + workingSets(e).length, 0);
-  const vol = s.entries.reduce((a, e) => a + workingSets(e).reduce((b, x) => b + x.w * x.r * (ex(e.exId)?.perSide ? 2 : 1), 0), 0);
+  const vol = sessionVolume(s);
   const prs = s.entries.flatMap((e) => e.sets.filter((x) => x.done && x.pr).map((x) => `${ex(e.exId).name}: ${fmtW(x.w)}×${x.r}`));
   const mins = sessionMinutes(s);
   openSheet(`${sheetHead('Workout complete 💪', `${esc(day(s.dayId)?.name || '')} · ${fmtDate(s.date, { weekday: 'long', month: 'short', day: 'numeric' })}`)}
@@ -695,7 +695,7 @@ function progSessions() {
   const inMonth = list.filter((s) => s.date.slice(0, 7) === ui.wkMonth.slice(0, 7)).length;
   const row = (s) => {
     const sets = s.entries.reduce((a, e) => a + workingSets(e).length, 0);
-    const vol = s.entries.reduce((a, e) => a + workingSets(e).reduce((b, x) => b + x.w * x.r, 0), 0);
+    const vol = sessionVolume(s);
     const prs = s.entries.reduce((a, e) => a + e.sets.filter((x) => x.done && x.pr).length, 0);
     return `<button class="list-row" data-sess="${s.id}"><div class="grow"><div class="t">${esc(day(s.dayId)?.name || 'Workout')} <span class="muted" style="font-weight:600">· ${fmtDate(s.date, { weekday: 'short', month: 'short', day: 'numeric' })}</span></div>
       <div class="s">${s.entries.filter((e) => doneSets(e).length).length} exercises · ${sets} sets · ${fmtInt(vol)} lb${prs ? ` · 🏆 ${prs}` : ''}</div></div>${I.chev}</button>`;
@@ -703,14 +703,15 @@ function progSessions() {
   // group by Mon–Sun week, newest first
   const weeks = new Map(); for (const s of list) { const w = weekStart(s.date); if (!weeks.has(w)) weeks.set(w, []); weeks.get(w).push(s); }
   const planned = state.routine.length;
-  const groups = [...weeks.entries()].map(([w, ss]) => {
-    const vol = ss.reduce((a, s) => a + s.entries.reduce((b, e) => b + workingSets(e).reduce((c, x) => c + x.w * x.r, 0), 0), 0);
+  const shown = [...weeks.entries()].slice(0, ui.wkShown ||= 8), older = weeks.size - shown.length;
+  const groups = shown.map(([w, ss]) => {
+    const vol = ss.reduce((a, s) => a + sessionVolume(s), 0);
     return `<div class="section-title">${w === weekStart(today()) ? 'This week' : `Week of ${fmtDate(w)}`}<span class="muted" style="text-transform:none;letter-spacing:0">${ss.length}/${planned} workouts · ${fmtInt(vol)} lb</span></div>
       <div class="card flat">${ss.map(row).join('')}</div>`;
   }).join('');
   return `<div class="card">${monthNav(ui.wkMonth, 'data-wm')}${grid}
       <div class="cg-legend"><span><i class="sw hit"></i>Workout</span><span><i class="prdot"></i>New PR</span><span class="muted">${inMonth} this month</span></div></div>
-    ${groups}`;
+    ${groups}${older ? `<button class="btn secondary sm" data-older style="width:100%">Show older workouts</button>` : ''}`;
 }
 
 function progVolume() {
@@ -735,6 +736,7 @@ $('#view').addEventListener('click', (e) => {
   const pm = e.target.closest('[data-pm]'); if (pm) { ui.progMode = pm.dataset.pm; haptic(6); renderProgress(); return; }
   if (e.target.closest('#recaps')) return openRecapList();
   const wm = e.target.closest('[data-wm]'); if (wm && !wm.disabled) { ui.wkMonth = addMonths(ui.wkMonth, +wm.dataset.wm); haptic(6); renderProgress(); return; }
+  if (e.target.closest('[data-older]')) { ui.wkShown += 12; renderProgress(); return; }
   const wk = e.target.closest('[data-wk]'); if (wk && !wk.disabled) { ui.weekOffset += +wk.dataset.wk; renderProgress(); return; }
   const ed = e.target.closest('[data-exd]'); if (ed) return openExerciseDetail(ed.dataset.exd);
   const ss = e.target.closest('[data-sess]'); if (ss) return openSessionDetail(ss.dataset.sess);
@@ -1422,6 +1424,8 @@ function openSettings() {
     ${sw('wakeLock', st.wakeLock !== false, 'Keep screen awake during workouts')}
     <div class="section-title">Cloud sync</div>
     <div class="card" id="syncbox">${syncBox()}</div>
+    <div class="section-title">Weekly recap notification</div>
+    <div class="card" id="pushbox">${pushBox()}</div>
     <div class="section-title">Backup</div>
     <div class="btn-row"><button class="btn secondary sm" id="exp">Export JSON</button><button class="btn secondary sm" id="imp">Import JSON</button></div>
     <input type="file" id="impf" accept="application/json,.json" hidden>
@@ -1433,7 +1437,7 @@ function openSettings() {
     const upd = () => { st.restCompound = +$('#s-comp', sh).value; st.restIsolation = +$('#s-iso', sh).value; st.restWarmup = +$('#s-wu', sh).value; save(true); };
     ['#s-comp', '#s-iso', '#s-wu'].forEach((id) => $(id, sh).addEventListener('change', upd));
     $$('[data-sw]', sh).forEach((b) => b.addEventListener('click', () => { b.classList.toggle('on'); st[b.dataset.sw] = b.classList.contains('on'); save(true); haptic(6); }));
-    mountSyncBox(sh);
+    mountSyncBox(sh); mountPushBox(sh);
     $('#exp', sh).onclick = exportData;
     $('#imp', sh).onclick = () => $('#impf', sh).click();
     $('#impf', sh).onchange = async (ev) => {
@@ -1478,7 +1482,7 @@ function syncBox() {
 }
 function mountSyncBox(sh) {
   const box = $('#syncbox', sh); if (!box) return;
-  const paint = () => { box.innerHTML = syncBox(); wire(); };
+  const paint = () => { box.innerHTML = syncBox(); wire(); mountPushBox(sh, true); };
   const wire = () => {
     const go = $('#sync-go', box);
     if (go) go.onclick = async () => {
@@ -1498,6 +1502,35 @@ function mountSyncBox(sh) {
   syncPaint = paint;
 }
 let syncPaint = null;
+
+// ---------------------------------------------------------------- weekly recap notification UI
+function pushBox() {
+  const p = (t) => `<p style="margin:0;line-height:1.5">${t}</p>`;
+  if (!push.supported()) return p('Notifications work in the installed app: open Kettle from its icon on your Home Screen (iPhone needs iOS 16.4 or later).');
+  if (!sync.isConnected()) return p('Get a notification every Saturday at 8 AM when your week is ready. <b>Turn on Cloud sync first</b> — the reminder is sent from your own GitHub account.');
+  const repo = push.repoUrl(sync.status().login);
+  if (!repo) return p('The Saturday notification is sent by the GitHub account that hosts this copy of Kettle, so it only works for its owner.');
+  if (!push.isOn()) return `${p('Get a notification every Saturday at 8 AM when your week is ready.')}
+    ${push.denied() ? '<p class="muted small" style="margin:10px 0 0">Notifications are blocked for Kettle. Allow them in iPhone Settings → Notifications → Kettle.</p>' : ''}
+    <button class="btn sm" id="push-on" style="width:100%;margin-top:12px">Turn on notification</button>`;
+  return `<b>On for this phone</b><div class="muted small">Saturdays at 8 AM, ${esc(push.zone())} time</div>
+    <ol class="muted small" style="margin:12px 0;padding-left:18px;line-height:1.6">
+      <li>One-time setup: tap <b>Copy code</b>, then <b>Open GitHub</b>.</li>
+      <li>Name: <b>KETTLE_GIST_ID</b>. Secret: paste the code. Tap <b>Add secret</b>.</li>
+      <li>To test: tap <b>Send a test</b>, then <b>Run workflow</b> on GitHub.</li></ol>
+    <div class="btn-row"><button class="btn sm" id="push-copy">Copy code</button><a class="btn secondary sm" href="${repo}/settings/secrets/actions/new" target="_blank" rel="noopener">Open GitHub ↗</a></div>
+    <a class="btn secondary sm" href="${repo}/actions/workflows/weekly-recap.yml" target="_blank" rel="noopener" style="margin-top:10px">Send a test ↗</a>
+    <button class="btn secondary sm" id="push-off" style="width:100%;margin-top:10px">Turn off notification</button>`;
+}
+function mountPushBox(sh, repaint = false) {
+  const box = $('#pushbox', sh); if (!box) return;
+  if (repaint) box.innerHTML = pushBox();
+  const on = $('#push-on', box), off = $('#push-off', box), copy = $('#push-copy', box);
+  const run = (btn, busy, fn, done) => { btn.onclick = async () => { btn.disabled = true; btn.textContent = busy; try { await fn(); toast(done); } catch (e) { toast(esc(e.message || 'That didn’t work')); } mountPushBox(sh, true); }; };
+  if (on) run(on, 'Turning on…', push.enable, 'Phone is ready — finish the GitHub step');
+  if (off) run(off, 'Turning off…', push.disable, 'Notification is off');
+  if (copy) copy.onclick = async () => { try { await navigator.clipboard.writeText(sync.gistId()); toast('Code copied'); } catch { toast(`Code: ${esc(sync.gistId())}`, '', 15000); } };
+}
 
 async function exportData() {
   const json = JSON.stringify({ ...state, exportedAt: new Date().toISOString(), app: 'Kettle' }, null, 2);
@@ -1519,6 +1552,8 @@ document.addEventListener('visibilitychange', () => {
   if (ui.tab === 'today') { const s = ui.dayId && state.sessions.find((x) => x.date === today() && x.dayId === ui.dayId); keepAwake(!!(s && s.startedAt && !s.finishedAt)); }
 });
 
+onSaveFailed(() => toast('⚠️ Your phone’s storage for Kettle is full, so new entries aren’t being saved. Export a backup in Plan → Settings.', '', 12000));
+
 sync.initSync({
   applied: (msg) => { ui.pickedToday = null; render(); toast(msg); },
   statusChanged: () => { if (syncPaint && document.getElementById('syncbox')) syncPaint(); },
@@ -1526,10 +1561,15 @@ sync.initSync({
 
 const startTab = new URLSearchParams(location.search).get('tab');
 setTab(['today', 'history', 'food', 'body', 'plan'].includes(startTab) ? startTab : 'today');
-setTimeout(() => maybeAutoRecap(), 700);
+save(true); // baseline, so the first real change counts as one
+const fromNotification = () => { if (!openLatestRecap()) { ui.progMode = 'sessions'; setTab('history'); } };
+if (new URLSearchParams(location.search).has('recap')) { history.replaceState(null, '', location.pathname); setTimeout(fromNotification, 300); }
+else setTimeout(() => maybeAutoRecap(), 700);
+setTimeout(() => push.refresh(), 4000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(() => maybeAutoRecap(), 700); });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'open-recap') fromNotification(); });
   navigator.serviceWorker.register('sw.js').then((reg) => {
     // iPhone home-screen apps often resume instead of relaunching: check for updates whenever the app comes back
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg?.update().catch(() => {}); });
@@ -1539,6 +1579,9 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController || reloading) return;
-    reloading = true; save(true); location.reload();
+    reloading = true;
+    // not while a form is open or something is being typed: that text would be lost
+    const go = () => { if (document.querySelector('.sheet-wrap, .wrapd') || document.activeElement?.matches?.('input, textarea')) return setTimeout(go, 3000); save(true); location.reload(); };
+    go();
   });
 }

@@ -1,12 +1,11 @@
 // Weekly recap ("Wrapped"): a full-screen story of the past 7 days (Saturday → Friday).
 // Opens by itself the first time the app is opened from Saturday 8 AM on; any week can be replayed from Progress.
-import { state, save, addDays, parseYmd, ymd, fmtDate, sortedSessions, workingSets, sessionMinutes, ex, day, bwRolling, e1rm, fmtW } from './store.js';
+import { state, save, addDays, parseYmd, ymd, fmtDate, sortedSessions, workingSets, sessionMinutes, ex, day, bwRolling, e1rm, fmtW, fmtInt, sessionVolume } from './store.js';
 import * as nut from './nutrition.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const int = (n) => Math.round(n).toLocaleString('en-US');
+const int = fmtInt;
 const sum = (a, f) => a.reduce((t, x) => t + f(x), 0);
-const volOf = (s) => sum(s.entries, (e) => sum(workingSets(e), (x) => (x.w || 0) * (x.r || 0)));
 
 /** The Friday that ends the most recent recap week, given "now" (recaps unlock Saturday 08:00 local). */
 export function latestRecapEnd(now = new Date()) {
@@ -22,7 +21,7 @@ export function recapData(end) {
   const all = sortedSessions();
   const sess = all.filter((s) => s.date >= start && s.date <= end);
   const prev = all.filter((s) => s.date >= pStart && s.date <= pEnd);
-  const vol = sum(sess, volOf), prevVol = sum(prev, volOf);
+  const vol = sum(sess, sessionVolume), prevVol = sum(prev, sessionVolume);
   const sets = sum(sess, (s) => sum(s.entries, (e) => workingSets(e).length));
   const mins = sum(sess, (s) => sessionMinutes(s) || 0);
   const prs = [], lifts = [];
@@ -178,6 +177,25 @@ export function maybeAutoRecap(now = new Date()) {
   state.recapsSeen.push(end); state.recapsSeen = state.recapsSeen.slice(-60); save(true);
   openRecap(end);
   return true;
+}
+
+/** Open the latest recap on request (tapping the Saturday notification). Returns false if that week is empty. */
+export function openLatestRecap(now = new Date()) {
+  if (document.querySelector('.wrapd')) return true;
+  const end = latestRecapEnd(now);
+  if (!recapData(end).hasData) return false;
+  state.recapsSeen = [...new Set([...(state.recapsSeen || []), end])].slice(-60); save(true);
+  openRecap(end);
+  return true;
+}
+
+/** One line for the notification, e.g. "4/4 workouts · 2 PRs · 5/7 calorie days". */
+export function recapLine(R) {
+  const out = [`${R.sessions.length}/${R.planned} workouts`];
+  if (R.prCount) out.push(`${R.prCount} PR${R.prCount === 1 ? '' : 's'}`);
+  if (R.food.logged) out.push(`${R.food.calHit}/7 calorie days`);
+  if (R.body.change != null) out.push(`${R.body.change >= 0 ? '+' : '−'}${Math.abs(R.body.change).toFixed(1)} lb`);
+  return out.join(' · ');
 }
 
 /** Weeks (by ending Friday) that have any data, newest first. */

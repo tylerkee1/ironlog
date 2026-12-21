@@ -26,6 +26,10 @@ Plain HTML/CSS/JS with no build step and no dependencies. All data lives in `loc
 
 Plan → ⚙︎ → **Cloud sync**. Paste a GitHub token that has only the `gist` scope, and Kettle keeps a copy of all data in a secret gist (`kettle-sync.json`) in your account. It syncs on open and a few seconds after every change; if two devices both changed since the last sync, workouts, food entries and weigh-ins are merged rather than overwritten. The token stays on the device. Code: `js/sync.js`.
 
+## Weekly recap notification (optional)
+
+Plan → ⚙︎ → **Weekly recap notification**. It needs Cloud sync and the app installed on the Home Screen (iOS 16.4+). The phone saves its push address and a signing key next to the sync data (`kettle-push.json`), and `.github/workflows/weekly-recap.yml` sends the notification on Saturdays at 8 AM in the phone's time zone. The workflow finds the gist through the repository secret `KETTLE_GIST_ID`; without it, it does nothing. **Actions → Weekly recap → Run workflow** sends a test. Code: `js/push.js`, `.github/scripts/weekly-recap.mjs`.
+
 ## Changing a workout on the day
 On the Workout tab, tap **⋯** on any exercise to **swap** it for another one (today only), **skip** it, set a **next-time target**, or make a swap **permanent** in the plan. **+ Add exercise to today** adds a one-off exercise.
 

@@ -69,6 +69,14 @@ async function findGist(token) {
   return null;
 }
 
+/** Other small files kept next to the sync data in the same gist (used by the weekly notification). */
+export const gistId = () => cfg.gistId || '';
+export async function readExtra(name) {
+  const f = (await (await gh(`/gists/${cfg.gistId}`)).json()).files?.[name];
+  return f ? JSON.parse(f.content) : null;
+}
+export const writeExtra = (name, obj) => gh(`/gists/${cfg.gistId}`, { method: 'PATCH', body: JSON.stringify({ files: { [name]: { content: JSON.stringify(obj) } } }) });
+
 // ---------- merge (both sides changed)
 const doneCount = (s) => (s.entries || []).reduce((n, e) => n + (e.sets || []).filter((x) => x.done).length, 0);
 export function merge(local, remote) {
@@ -121,9 +129,10 @@ export function syncNow() {
   onStatus({ ...status(), busy: true });
   running = (async () => {
     try {
-      const L = hash(state);
       let remote = null;
       try { remote = await readGist(cfg.gistId); } catch (e) { if (!e.missing) throw e; cfg.gistId = await createGist(state); }
+      // hash after the download: anything logged while it was in flight must count as a local change
+      const L = hash(state);
       const R = remote ? hash(remote) : null;
       if (!remote || R === cfg.base) {
         if (L !== cfg.base || !remote) await writeGist(cfg.gistId, state);
@@ -132,7 +141,7 @@ export function syncNow() {
         replaceState(remote); clearTimeout(pushTimer); cfg.base = hash(state); onApplied('Synced from the cloud');
       } else {
         const m = merge(state, remote);
-        replaceState(m); clearTimeout(pushTimer); await writeGist(cfg.gistId, state); cfg.base = hash(state); onApplied('Merged with the cloud');
+        replaceState(m); clearTimeout(pushTimer); const M = hash(state); await writeGist(cfg.gistId, state); cfg.base = M; onApplied('Merged with the cloud');
       }
       cfg.lastSync = Date.now(); cfg.error = ''; cfg.authError = false;
     } catch (e) {
@@ -152,7 +161,7 @@ export async function connect(token) {
   const user = await res.json();
   const gistId = await findGist(token);
   cfg = { token, login: user.login, gistId, base: '', lastSync: 0 };
-  if (!gistId) { cfg.gistId = await createGist(state); cfg.base = hash(state); cfg.lastSync = Date.now(); }
+  if (!gistId) { const C = hash(state); cfg.gistId = await createGist(state); cfg.base = C; cfg.lastSync = Date.now(); }
   store();
   if (gistId) {
     // First sync on this device: if this device holds only the starter data, take the cloud copy as is.

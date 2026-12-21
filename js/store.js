@@ -104,21 +104,33 @@ function migrate(s) {
   return applyPatches(s);
 }
 
+// Derived lists are read many times per screen; keep them until the next change (save) or the end of the current task.
+let memo = {};
+function memoized(key, make) {
+  if (memo.sessions !== state.sessions || memo.bodyweight !== state.bodyweight) memo = { sessions: state.sessions, bodyweight: state.bodyweight };
+  if (!(key in memo)) { if (!memo.queued) { memo.queued = true; queueMicrotask(clearMemo); } memo[key] = make(); }
+  return memo[key];
+}
+function clearMemo() { memo = {}; }
+
+let onFail = () => {}, failed = false;
+/** Run fn once when the phone refuses to store data (storage full), so it is never lost silently. */
+export const onSaveFailed = (fn) => { onFail = fn; };
 let saveTimer = null, lastWritten = null;
 const savedListeners = [];
 /** Run fn after any save that actually changed the data (used by cloud sync). */
 export const onSaved = (fn) => savedListeners.push(fn);
 export function save(now = false) {
-  clearTimeout(saveTimer);
+  clearTimeout(saveTimer); clearMemo();
   const write = () => {
     try {
       const { meta, ...data } = state; const body = JSON.stringify(data);
       if (body === lastWritten) return;
-      const first = lastWritten === null; lastWritten = body;
+      const first = lastWritten === null;
       if (!first) state.meta = { ...(meta || {}), updatedAt: Date.now() };
-      localStorage.setItem(KEY, JSON.stringify(state));
+      localStorage.setItem(KEY, JSON.stringify(state)); lastWritten = body; failed = false;
       if (!first) savedListeners.forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
-    } catch (e) { console.error(e); }
+    } catch (e) { console.error(e); if (!failed) { failed = true; onFail(e); } }
   };
   if (now) write(); else saveTimer = setTimeout(write, 150);
 }
@@ -133,7 +145,15 @@ export const pad = (n) => String(n).padStart(2, '0');
 export const ymd = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const parseYmd = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 export const addDays = (s, n) => { const d = parseYmd(s); d.setDate(d.getDate() + n); return ymd(d); };
-export const fmtDate = (s, opts = { month: 'short', day: 'numeric' }) => parseYmd(s).toLocaleDateString('en-US', opts);
+const SHORT = { month: 'short', day: 'numeric' }, fmts = new Map();
+/** Building a date formatter is slow (toLocaleDateString does it every call), so reuse one per format. */
+export const fmtDate = (s, opts = SHORT) => {
+  const k = JSON.stringify(opts); let f = fmts.get(k);
+  if (!f) fmts.set(k, f = new Intl.DateTimeFormat('en-US', opts));
+  return f.format(parseYmd(s));
+};
+const intFmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+export const fmtInt = (n) => intFmt.format(Math.round(n));
 export const weekStart = (s) => { const d = parseYmd(s); const wd = (d.getDay() + 6) % 7; d.setDate(d.getDate() - wd); return ymd(d); };
 
 // ---------- numbers
@@ -147,14 +167,19 @@ export const doneSets = (entry) => (entry?.sets || []).filter((x) => x.done);
 export const workingSets = (entry) => doneSets(entry).filter((x) => !x.warmup);
 export const sessionHasWork = (s) => s.entries.some((e) => doneSets(e).length);
 
+/** Logged sessions, oldest first. Shared list: copy it before sorting or reversing. */
 export function sortedSessions() {
-  return state.sessions.filter(sessionHasWork).sort((a, b) => (a.date === b.date ? (a.startedAt || 0) - (b.startedAt || 0) : a.date < b.date ? -1 : 1));
+  return memoized('sorted', () => state.sessions.filter(sessionHasWork).sort((a, b) => (a.date === b.date ? (a.startedAt || 0) - (b.startedAt || 0) : a.date < b.date ? -1 : 1)));
 }
+/** Pounds moved in working sets; per-arm / per-leg exercises count both sides. */
+export const entryVolume = (e) => workingSets(e).reduce((a, x) => a + (x.w || 0) * (x.r || 0), 0) * (ex(e.exId)?.perSide ? 2 : 1);
+export const sessionVolume = (s) => s.entries.reduce((a, e) => a + entryVolume(e), 0);
 
 /** Most recent previous entry for an exercise, excluding a given session. */
 export function lastEntry(exId, excludeSessionId) {
-  const list = sortedSessions().filter((s) => s.id !== excludeSessionId);
+  const list = sortedSessions();
   for (let i = list.length - 1; i >= 0; i--) {
+    if (list[i].id === excludeSessionId) continue;
     const e = list[i].entries.find((x) => x.exId === exId && doneSets(x).length);
     if (e) return { session: list[i], entry: e };
   }
@@ -316,11 +341,14 @@ export function weeklyVolume(weekStartYmd) {
 export function bwSorted() { return [...state.bodyweight].sort((a, b) => (a.date < b.date ? -1 : 1)); }
 /** 7-day rolling average for each logged day (calendar window, not entry count). */
 export function bwRolling() {
-  const list = bwSorted();
-  return list.map((p) => {
-    const from = addDays(p.date, -6);
-    const win = list.filter((q) => q.date >= from && q.date <= p.date);
-    return { date: p.date, w: p.w, avg: win.reduce((a, q) => a + q.w, 0) / win.length };
+  return memoized('rolling', () => {
+    const list = bwSorted(); let lo = 0;
+    return list.map((p, i) => {
+      const from = addDays(p.date, -6);
+      while (list[lo].date < from) lo++;
+      let sum = 0; for (let j = lo; j <= i; j++) sum += list[j].w;
+      return { date: p.date, w: p.w, avg: sum / (i - lo + 1) };
+    });
   });
 }
 

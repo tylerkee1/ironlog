@@ -1,0 +1,48 @@
+# Sends the Saturday 8 AM "your week is wrapped" notification to the phone.
+# Needs one repository secret, KETTLE_GIST_ID (the app shows it in Plan → Settings). Does nothing without it.
+name: Weekly recap
+on:
+  schedule:
+    # GitHub can start scheduled runs late, so there is one every hour; the script waits for 8:00 in the
+    # phone's time zone, and only the first run that sends anything counts.
+    - cron: '17 10-19 * * 6'
+  workflow_dispatch: # "Run workflow" sends a test right away
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: weekly-recap-${{ github.event_name }}
+  cancel-in-progress: false
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      KETTLE_GIST_ID: ${{ secrets.KETTLE_GIST_ID }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: week
+        run: echo "key=recap-sent-$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - id: done
+        if: github.event_name == 'schedule'
+        uses: actions/cache/restore@v6
+        with:
+          path: .recap-sent
+          key: ${{ steps.week.outputs.key }}
+      - id: send
+        if: steps.done.outputs.cache-hit != 'true'
+        run: node .github/scripts/weekly-recap.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TEST_SEND: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+      - if: github.event_name == 'schedule' && steps.send.outputs.sent == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .recap-sent
+          key: ${{ steps.week.outputs.key }}
+      # GitHub pauses schedules in repositories with no commits for 60 days; re-enabling resets that.
+      - if: github.event_name == 'schedule'
+        continue-on-error: true
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/weekly-recap.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
