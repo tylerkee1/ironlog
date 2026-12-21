@@ -11,6 +11,8 @@ import { MEALS } from './foods.js';
 import { searchOnline, lookupBarcode } from './online.js';
 import { getDetector, startCamera, stopCamera, scanLoop, setTorch, hasTorch, codeVariants } from './scanner.js';
 import * as sync from './sync.js';
+import { openRecap, maybeAutoRecap, recapWeeks, recapData } from './recap.js';
+const recapWeeksLast7 = () => recapData(ymd(new Date()));
 
 // ---------------------------------------------------------------- helpers
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -36,13 +38,17 @@ const I = {
   minus: '<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>',
   x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   barcode: '<svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>',
+  spark: '<svg viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/></svg>',
+  cal: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
+  left: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
+  right: '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>',
   chev: '<svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>',
   gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   more: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>',
   yt: '<svg viewBox="0 0 24 24" width="20" height="20"><rect x="2.5" y="5.5" width="19" height="13" rx="4" fill="#FF3B30"/><path d="M10 9v6l5-3z" fill="#fff"/></svg>',
 };
 
-export const APP_VERSION = 'v17';
+export const APP_VERSION = 'v18';
 
 // ---------------------------------------------------------------- UI state
 const ui = { tab: 'today', dayId: null, progMode: 'exercises', weekOffset: 0, pickedToday: null };
@@ -115,6 +121,41 @@ function confetti(x, y) {
       { transform: `translate(${Math.cos(a) * d * 1.1}px, ${Math.sin(a) * d + 90}px) rotate(${Math.random() * 720}deg)`, opacity: 0 },
     ], { duration: 1100 + Math.random() * 500, easing: 'cubic-bezier(.2,.8,.3,1)' }).onfinish = () => c.remove();
   }
+}
+
+// ---------------------------------------------------------------- month calendar
+const monthStart = (d) => `${d.slice(0, 7)}-01`;
+const addMonths = (m, n) => { const d = parseYmd(m); d.setMonth(d.getMonth() + n); return ymd(d).slice(0, 7) + '-01'; };
+/** Month grid (Mon-first). cell(d) returns { cls, html, attrs } for each in-month day. */
+function monthGrid(month, cell) {
+  const first = parseYmd(month), lead = (first.getDay() + 6) % 7;
+  const days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  const head = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((x) => `<span class="cg-h">${x}</span>`).join('');
+  let cells = '';
+  for (let i = 0; i < lead; i++) cells += '<span></span>';
+  for (let i = 1; i <= days; i++) {
+    const d = `${month.slice(0, 8)}${String(i).padStart(2, '0')}`; const c = cell(d) || {};
+    cells += `<button class="cg-d ${c.cls || ''} ${d === today() ? 'today' : ''} ${d > today() ? 'future' : ''}" ${c.attrs || ''}><b>${i}</b>${c.html || ''}</button>`;
+  }
+  return `<div class="cg">${head}${cells}</div>`;
+}
+const monthNav = (month, attr) => `<div class="cg-nav"><button class="mini-btn" ${attr}="-1" aria-label="Previous month">${I.left}</button>
+  <b class="grow">${parseYmd(month).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</b>
+  <button class="mini-btn" ${attr}="1" aria-label="Next month" ${addMonths(month, 1) > today() ? 'disabled' : ''}>${I.right}</button></div>`;
+
+// ---------------------------------------------------------------- keyboard
+// iOS keeps the layout viewport full-height when the keyboard opens and just covers the page.
+// Track the keyboard's height so bottom sheets can sit above it.
+if (window.visualViewport) {
+  const vv = window.visualViewport, root = document.documentElement;
+  const upd = () => {
+    const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    root.style.setProperty('--kb', `${kb > 80 ? kb : 0}px`);
+    root.classList.toggle('kb-open', kb > 80);
+  };
+  vv.addEventListener('resize', upd); vv.addEventListener('scroll', upd); upd();
+  // after the keyboard closes iOS can leave the page nudged; snap it back
+  document.addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement?.matches?.('input,textarea')) { window.scrollTo(window.scrollX, window.scrollY); upd(); } }, 60));
 }
 
 // ---------------------------------------------------------------- sheets
@@ -604,14 +645,25 @@ function openHowTo(exId) {
 
 // ================================================================= PROGRESS
 function renderProgress() {
-  const seg = ['exercises', 'sessions', 'volume'].map((m) => `<button data-pm="${m}" class="${ui.progMode === m ? 'on' : ''}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('');
+  const seg = [['exercises', 'Exercises'], ['sessions', 'Workouts'], ['volume', 'Volume']].map(([m, l]) => `<button data-pm="${m}" class="${ui.progMode === m ? 'on' : ''}">${l}</button>`).join('');
   let body = '';
   if (ui.progMode === 'exercises') body = progExercises();
   else if (ui.progMode === 'sessions') body = progSessions();
   else body = progVolume();
   const n = sortedSessions().length;
-  $('#view').innerHTML = `<div class="hdr"><div><div class="eyebrow">${n} workout${n === 1 ? '' : 's'} logged</div><h1>Progress</h1></div></div>
+  $('#view').innerHTML = `<div class="hdr"><div><div class="eyebrow">${n} workout${n === 1 ? '' : 's'} logged</div><h1>Progress</h1></div><button class="recap-btn" id="recaps">${I.spark}<span>Weekly<br>recap</span></button></div>
     <div class="seg seg-top" id="pmseg">${seg}</div>${body}`;
+}
+
+function openRecapList() {
+  const weeks = recapWeeks();
+  const last7 = addDays(today(), 0);
+  const row = (R, label) => `<button class="list-row" data-recap="${R.end}"><div class="grow"><div class="t">${label}</div>
+    <div class="s">${R.sessions.length}/${R.planned} workouts · ${R.food.calHit}/7 calorie days · ${R.prCount} PR${R.prCount === 1 ? '' : 's'}</div></div>${I.chev}</button>`;
+  openSheet(`${sheetHead('Weekly recaps', 'A new one opens every Saturday at 8 AM')}
+    <div class="card flat">${row({ ...recapWeeksLast7(), end: last7 }, 'Last 7 days (so far)')}</div>
+    ${weeks.length ? `<div class="section-title">Past weeks</div><div class="card flat">${weeks.map((R) => row(R, `${fmtDate(R.start)} – ${fmtDate(R.end)}`)).join('')}</div>` : '<p class="muted small" style="text-align:center">Finished weeks show up here every Saturday.</p>'}`,
+  (sh, close) => sh.addEventListener('click', (e) => { const b = e.target.closest('[data-recap]'); if (b) { close(); setTimeout(() => openRecap(b.dataset.recap), 240); } }));
 }
 
 function progExercises() {
@@ -632,13 +684,33 @@ function progExercises() {
 function progSessions() {
   const list = sortedSessions().slice().reverse();
   if (!list.length) return '<div class="card empty"><b>No workouts yet</b>Finished workouts appear here.</div>';
-  return `<div class="card flat">${list.map((s) => {
+  ui.wkMonth ||= monthStart(today());
+  const byDate = {}; for (const s of list) (byDate[s.date] ||= []).push(s);
+  const short = (name) => (name || 'W').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+  const grid = monthGrid(ui.wkMonth, (d) => {
+    const ss = byDate[d]; if (!ss) return null;
+    const prs = ss.some((s) => s.entries.some((e) => e.sets.some((x) => x.done && x.pr)));
+    return { cls: 'hit', attrs: `data-sess="${ss[0].id}"`, html: `<small>${esc(short(day(ss[0].dayId)?.name))}</small>${prs ? '<i class="prdot"></i>' : ''}` };
+  });
+  const inMonth = list.filter((s) => s.date.slice(0, 7) === ui.wkMonth.slice(0, 7)).length;
+  const row = (s) => {
     const sets = s.entries.reduce((a, e) => a + workingSets(e).length, 0);
     const vol = s.entries.reduce((a, e) => a + workingSets(e).reduce((b, x) => b + x.w * x.r, 0), 0);
     const prs = s.entries.reduce((a, e) => a + e.sets.filter((x) => x.done && x.pr).length, 0);
     return `<button class="list-row" data-sess="${s.id}"><div class="grow"><div class="t">${esc(day(s.dayId)?.name || 'Workout')} <span class="muted" style="font-weight:600">· ${fmtDate(s.date, { weekday: 'short', month: 'short', day: 'numeric' })}</span></div>
       <div class="s">${s.entries.filter((e) => doneSets(e).length).length} exercises · ${sets} sets · ${fmtInt(vol)} lb${prs ? ` · 🏆 ${prs}` : ''}</div></div>${I.chev}</button>`;
-  }).join('')}</div>`;
+  };
+  // group by Mon–Sun week, newest first
+  const weeks = new Map(); for (const s of list) { const w = weekStart(s.date); if (!weeks.has(w)) weeks.set(w, []); weeks.get(w).push(s); }
+  const planned = state.routine.length;
+  const groups = [...weeks.entries()].map(([w, ss]) => {
+    const vol = ss.reduce((a, s) => a + s.entries.reduce((b, e) => b + workingSets(e).reduce((c, x) => c + x.w * x.r, 0), 0), 0);
+    return `<div class="section-title">${w === weekStart(today()) ? 'This week' : `Week of ${fmtDate(w)}`}<span class="muted" style="text-transform:none;letter-spacing:0">${ss.length}/${planned} workouts · ${fmtInt(vol)} lb</span></div>
+      <div class="card flat">${ss.map(row).join('')}</div>`;
+  }).join('');
+  return `<div class="card">${monthNav(ui.wkMonth, 'data-wm')}${grid}
+      <div class="cg-legend"><span><i class="sw hit"></i>Workout</span><span><i class="prdot"></i>New PR</span><span class="muted">${inMonth} this month</span></div></div>
+    ${groups}`;
 }
 
 function progVolume() {
@@ -661,6 +733,8 @@ function progVolume() {
 $('#view').addEventListener('click', (e) => {
   if (ui.tab !== 'history') return;
   const pm = e.target.closest('[data-pm]'); if (pm) { ui.progMode = pm.dataset.pm; haptic(6); renderProgress(); return; }
+  if (e.target.closest('#recaps')) return openRecapList();
+  const wm = e.target.closest('[data-wm]'); if (wm && !wm.disabled) { ui.wkMonth = addMonths(ui.wkMonth, +wm.dataset.wm); haptic(6); renderProgress(); return; }
   const wk = e.target.closest('[data-wk]'); if (wk && !wk.disabled) { ui.weekOffset += +wk.dataset.wk; renderProgress(); return; }
   const ed = e.target.closest('[data-exd]'); if (ed) return openExerciseDetail(ed.dataset.exd);
   const ss = e.target.closest('[data-sess]'); if (ss) return openSessionDetail(ss.dataset.sess);
@@ -789,6 +863,37 @@ const MACROS = [
 const r0 = (n) => Math.round(n);
 const fmtQty = (q) => (q === 0.5 ? '½' : q === 0.25 ? '¼' : q === 0.75 ? '¾' : q === 1.5 ? '1½' : String(Math.round(q * 100) / 100));
 
+/** "4/7 cal · 3/7 protein" for a Mon–Sun week (only days up to today count). */
+function weekHits(ws) {
+  let c = 0, p = 0, n = 0;
+  for (let i = 0; i < 7; i++) { const d = addDays(ws, i); if (d > today()) break; const st = nut.status(d); n++; if (st.calHit) c++; if (st.pHit) p++; }
+  return `${c}/${n} cal · ${p}/${n} protein`;
+}
+function openFoodCalendar() {
+  let month = monthStart(ui.foodDate || today());
+  const g = nut.targets();
+  const body = () => {
+    let logged = 0, cal = 0, p = 0, calSum = 0, pSum = 0;
+    const grid = monthGrid(month, (d) => {
+      const st = nut.status(d); if (!st.n) return { attrs: `data-cd="${d}"` };
+      logged++; calSum += st.t.cal; pSum += st.t.p; if (st.calHit) cal++; if (st.pHit) p++;
+      const pct = Math.round(st.t.cal / g.cal * 100);
+      return { cls: st.calHit ? 'hit' : 'logged', attrs: `data-cd="${d}"`, html: `<small>${pct}%</small>${st.pHit ? '<i class="pdot"></i>' : ''}` };
+    });
+    return `${monthNav(month, 'data-cm')}${grid}
+      <div class="cg-legend"><span><i class="sw hit"></i>Calories hit</span><span><i class="sw logged"></i>Logged, missed</span><span><i class="pdot"></i>Protein hit</span></div>
+      <div class="stat-row cg-stats"><div class="stat"><b>${logged}</b><span>Days logged</span></div><div class="stat"><b>${cal}</b><span>Cal goal hit</span></div><div class="stat"><b>${p}</b><span>Protein hit</span></div>
+        <div class="stat"><b>${logged ? fmtInt(Math.round(calSum / logged)) : '–'}</b><span>Avg cal</span></div></div>
+      <p class="muted small" style="text-align:center;margin:6px 0 0">Tap a day to see what you ate.${logged ? ` Avg protein ${Math.round(pSum / logged)} g.` : ''}</p>`;
+  };
+  openSheet(`${sheetHead('Food history', 'Every day you logged, and whether you hit your goals')}<div id="fcalbody">${body()}</div>`, (sh, close) => {
+    sh.addEventListener('click', (e) => {
+      const m = e.target.closest('[data-cm]'); if (m && !m.disabled) { month = addMonths(month, +m.dataset.cm); $('#fcalbody', sh).innerHTML = body(); haptic(6); return; }
+      const c = e.target.closest('[data-cd]'); if (c && c.dataset.cd <= today()) { ui.foodDate = c.dataset.cd; close(); renderFood(); haptic(8); }
+    });
+  });
+}
+
 function renderFood() {
   ui.foodDate ||= today();
   const date = ui.foodDate, isToday = date === today();
@@ -818,6 +923,11 @@ function renderFood() {
   $('#view').innerHTML = `
     <div class="hdr"><div><div class="eyebrow">${isToday ? 'Today' : fmtDate(date, { weekday: 'long' })} · ${fmtDate(date)}</div><h1>Fuel</h1></div>
       <button class="lvl" id="lvl" aria-label="Level ${prog.level}, view achievements"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" class="trk"/><circle cx="24" cy="24" r="20" class="fil" stroke-dasharray="${lvlC}" stroke-dashoffset="${lvlC * (1 - prog.into / prog.span)}"/></svg><b>${prog.level}</b><span>${prog.title}</span></button></div>
+    <div class="week-head"><button class="mini-btn" data-fw="-7" aria-label="Previous week">${I.left}</button>
+      <div class="grow"><b>${ws === weekStart(today()) ? 'This week' : `Week of ${fmtDate(ws)}`}</b><span class="muted small"> · ${weekHits(ws)}</span></div>
+      ${isToday ? '' : '<button class="chip" id="ftoday">Today</button>'}
+      <button class="mini-btn" data-fw="7" aria-label="Next week" ${addDays(ws, 7) > today() ? 'disabled' : ''}>${I.right}</button>
+      <button class="mini-btn cal-btn" id="fcal" aria-label="Open calendar">${I.cal}</button></div>
     <div class="week">${week}</div>
     <div class="card hero ${st.calHit ? 'won' : ''}">
       <div class="row" style="align-items:flex-end"><div class="grow"><div class="k">Calories</div><div class="big">${lcd(Math.round(t.cal))}<span class="of">/${g.cal}</span></div></div>
@@ -839,6 +949,9 @@ function renderFood() {
 $('#view').addEventListener('click', (e) => {
   if (ui.tab !== 'food') return;
   const d = e.target.closest('[data-fd]'); if (d) { if (d.dataset.fd <= today()) { ui.foodDate = d.dataset.fd; haptic(6); renderFood(); } return; }
+  const fw = e.target.closest('[data-fw]'); if (fw && !fw.disabled) { let nd = addDays(ui.foodDate, +fw.dataset.fw); if (nd > today()) nd = today(); ui.foodDate = nd; haptic(6); renderFood(); return; }
+  if (e.target.closest('#ftoday')) { ui.foodDate = today(); haptic(6); renderFood(); return; }
+  if (e.target.closest('#fcal')) return openFoodCalendar();
   if (e.target.closest('#lvl')) return openAchievements();
   if (e.target.closest('#fgoals')) return openTargets(renderFood);
   const add = e.target.closest('[data-fadd]'); if (add) return openFoodSearch(add.dataset.fadd);
@@ -1115,7 +1228,7 @@ function openPasteMeal(meal, text = '') {
   const parsed = parsePastedMeal(text);
   if (!parsed) {
     return openSheet(`${sheetHead('Paste a meal', 'Paste the line Claude gave you (it starts with kettle:)')}
-      <textarea class="input" id="pm-text" rows="5" style="height:auto;padding:12px 14px;font-size:15px" placeholder="kettle:{…}"></textarea>
+      <textarea class="input" id="pm-text" rows="5" style="height:auto;padding:12px 14px;font-size:16px" placeholder="kettle:{…}"></textarea>
       <button class="btn" id="pm-go" style="margin-top:12px">Preview</button>`,
     (sh, close) => { $('#pm-go', sh).onclick = () => {
       const t = $('#pm-text', sh).value; if (!parsePastedMeal(t)) return toast('That doesn’t look like a Kettle meal line');
@@ -1413,6 +1526,8 @@ sync.initSync({
 
 const startTab = new URLSearchParams(location.search).get('tab');
 setTab(['today', 'history', 'food', 'body', 'plan'].includes(startTab) ? startTab : 'today');
+setTimeout(() => maybeAutoRecap(), 700);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(() => maybeAutoRecap(), 700); });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').then((reg) => {
