@@ -116,8 +116,8 @@ const RAW = [
 export const FOODS = RAW.map(([id, name, serving, cal, p, c, f, cat]) => ({ id, name, serving, cal, p, c, f, cat, builtin: true }));
 export const FOOD_CATS = [...new Set(FOODS.map((x) => x.cat))];
 export const MEALS = [
-  { id: 'breakfast', name: 'Breakfast', icon: '🌅' },
-  { id: 'lunch', name: 'Lunch', icon: '🥗' },
-  { id: 'dinner', name: 'Dinner', icon: '🍽️' },
-  { id: 'snacks', name: 'Snacks & shakes', icon: '🥤' },
+  { id: 'breakfast', name: 'Breakfast', icon: 'sunrise' },
+  { id: 'lunch', name: 'Lunch', icon: 'bowl' },
+  { id: 'dinner', name: 'Dinner', icon: 'plate' },
+  { id: 'snacks', name: 'Snacks & shakes', icon: 'shaker' },
 ];

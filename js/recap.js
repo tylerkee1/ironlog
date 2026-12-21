@@ -122,11 +122,12 @@ function slides(R) {
 
 // ---------- player
 const DUR = 6500;
-export function openRecap(end) {
-  const R = recapData(end), S = slides(R);
+export const openRecap = (end) => playStory(slides(recapData(end)));
+/** Full-screen story: slides are { th: colour theme, html }. Tap to move, hold to pause. */
+export function playStory(S, { label = 'Close recap', onClose, act, start = 0 } = {}) {
   const el = document.createElement('div'); el.className = 'wrapd';
   el.innerHTML = `<div class="wr-bars">${S.map(() => '<i><b></b></i>').join('')}</div>
-    <button class="wr-x" data-wr-close aria-label="Close recap"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <button class="wr-x" data-wr-close aria-label="${label}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <div class="wr-stage"></div>`;
   document.body.appendChild(el); document.body.style.overflow = 'hidden';
   const stage = el.querySelector('.wr-stage'), bars = [...el.querySelectorAll('.wr-bars b')];
@@ -143,7 +144,7 @@ export function openRecap(end) {
     bars.forEach((b, j) => { b.style.width = j < i ? '100%' : '0%'; });
     t0 = performance.now(); held = 0; countUp(stage);
   };
-  const close = () => { cancelAnimationFrame(raf); el.classList.add('out'); setTimeout(() => { el.remove(); document.body.style.overflow = ''; }, 220); };
+  const close = () => { cancelAnimationFrame(raf); el.classList.add('out'); setTimeout(() => { el.remove(); document.body.style.overflow = ''; }, 220); onClose?.(); };
   const tick = (now) => {
     if (!paused) {
       const k = Math.min(1, (now - t0 - held) / DUR); bars[i].style.width = `${k * 100}%`;
@@ -156,12 +157,13 @@ export function openRecap(end) {
   el.addEventListener('pointerup', (e) => {
     paused = false; held += performance.now() - pauseStart;
     if (e.target.closest('[data-wr-close]')) return close();
+    const b = e.target.closest('[data-wr-act]'); if (b) return act?.(b.dataset.wrAct, close);
     if (performance.now() - pressAt > 350) return; // long press = pause only
     const x = e.clientX / window.innerWidth;
     if (x < 0.3) show(i - 1); else if (i === S.length - 1) { /* stay on summary */ } else show(i + 1);
   });
   el.addEventListener('pointercancel', () => { paused = false; });
-  show(0); raf = requestAnimationFrame(tick);
+  show(start); raf = requestAnimationFrame(tick);
   return close;
 }
 
@@ -171,7 +173,7 @@ export function maybeAutoRecap(now = new Date()) {
   state.recapsSeen ||= [];
   if (state.recapsSeen.includes(end)) return false;
   const live = state.sessions.some((s) => s.startedAt && !s.finishedAt && s.date === ymd(now));
-  if (live || document.querySelector('.sheet-wrap, .wrapd')) return false;
+  if (live || document.querySelector('.sheet-wrap, .wrapd, .fx')) return false;
   if (!recapData(end).hasData) return false;
   state.recapsSeen.push(end); state.recapsSeen = state.recapsSeen.slice(-60); save(true);
   openRecap(end);

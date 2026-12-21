@@ -150,13 +150,13 @@ export function progress() {
 }
 
 export const BADGES = [
-  { id: 'first', icon: '🍽️', name: 'First Bite', desc: 'Log your first food', test: (p) => p.logs >= 1 },
-  { id: 'p3', icon: '💪', name: 'Protein Pro', desc: 'Hit protein 3 days in a row', test: (p) => p.bestP >= 3 },
-  { id: 'cal7', icon: '🔥', name: 'Surplus Week', desc: 'Hit calories 7 days in a row', test: (p) => p.bestCal >= 7 },
-  { id: 'dialed', icon: '🎯', name: 'Dialed In', desc: 'All 3 macros within 10% in a day', test: (p) => p.dialedDays >= 1 },
-  { id: 'p14', icon: '🥩', name: 'Protein Machine', desc: 'Hit protein 14 days in a row', test: (p) => p.bestP >= 14 },
-  { id: 'cal30', icon: '🏔️', name: 'Bulk Mode', desc: 'Hit calories 30 days in a row', test: (p) => p.bestCal >= 30 },
-  { id: 'logs100', icon: '📒', name: 'Logbook', desc: 'Log 100 foods', test: (p) => p.logs >= 100 },
-  { id: 'lvl5', icon: '👑', name: 'Titan', desc: 'Reach level 5', test: (p) => p.level >= 5 },
+  { id: 'first', icon: 'plate', name: 'First Bite', desc: 'Log your first food', test: (p) => p.logs >= 1 },
+  { id: 'p3', icon: 'bolt', name: 'Protein Pro', desc: 'Hit protein 3 days in a row', test: (p) => p.bestP >= 3 },
+  { id: 'cal7', icon: 'flame', name: 'Surplus Week', desc: 'Hit calories 7 days in a row', test: (p) => p.bestCal >= 7 },
+  { id: 'dialed', icon: 'target', name: 'Dialed In', desc: 'All 3 macros within 10% in a day', test: (p) => p.dialedDays >= 1 },
+  { id: 'p14', icon: 'trophy', name: 'Protein Machine', desc: 'Hit protein 14 days in a row', test: (p) => p.bestP >= 14 },
+  { id: 'cal30', icon: 'peak', name: 'Bulk Mode', desc: 'Hit calories 30 days in a row', test: (p) => p.bestCal >= 30 },
+  { id: 'logs100', icon: 'book', name: 'Logbook', desc: 'Log 100 foods', test: (p) => p.logs >= 100 },
+  { id: 'lvl5', icon: 'crown', name: 'Titan', desc: 'Reach level 5', test: (p) => p.level >= 5 },
 ];
 export const unlockedBadges = (p = progress()) => BADGES.filter((b) => b.test(p)).map((b) => b.id);

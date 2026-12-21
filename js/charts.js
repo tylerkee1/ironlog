@@ -79,3 +79,11 @@ function niceStep(raw) {
   const n = raw / p;
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
 }
+
+/** Small trend line with a dot on the latest value. */
+export function sparkline(vals, { w = 64, h = 28, stroke = 'var(--ink)', dot = 'var(--ink)', fill = false } = {}) {
+  const lo = Math.min(...vals), span = Math.max(...vals) - lo, P = 5;
+  const X = (i) => P + i / (vals.length - 1) * (w - 2 * P), Y = (v) => (span ? P + (1 - (v - lo) / span) * (h - 2 * P) : h / 2);
+  const d = vals.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join('');
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${fill ? `<path d="${d}V${h}H${P}Z" fill="${stroke}" opacity=".12"/>` : ''}<path d="${d}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${X(vals.length - 1)}" cy="${Y(vals.at(-1)).toFixed(1)}" r="4" fill="${dot}"/></svg>`;
+}
