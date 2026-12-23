@@ -31,7 +31,7 @@ const LEG_MUSCLES = new Set(['quads', 'hamstrings', 'glutes', 'calves']);
 const sideWord = (e) => (LEG_MUSCLES.has(e.muscles?.[0]) ? 'leg' : 'arm');
 
 
-export const APP_VERSION = 'v22';
+export const APP_VERSION = 'v23';
 
 // ---------------------------------------------------------------- UI state
 const ui = { tab: 'today', dayId: null, progMode: 'exercises', weekOffset: 0, pickedToday: null };
@@ -264,18 +264,42 @@ function currentSession() {
   return s;
 }
 
+/** The latest logged workout of a plan day since Monday, or null. */
+const doneThisWeek = (dayId) => sortedSessions().filter((s) => s.dayId === dayId && s.date >= weekStart(today()) && s.date <= today() && sessionHasWork(s)).at(-1) || null;
+/** Plan days scheduled earlier this week that haven't been done yet, oldest first. */
+function missedDays() {
+  const from = weekStart(today()), out = [];
+  for (let dt = from; dt < today(); dt = addDays(dt, 1)) for (const d of state.routine) if (d.weekday === parseYmd(dt).getDay() && !doneThisWeek(d.id)) out.push(d);
+  return out;
+}
+
 function renderToday() {
-  if (ui.pickedToday !== today()) { ui.dayId = defaultDayId(); ui.pickedToday = today(); }
+  if (ui.pickedToday !== today()) { ui.dayId = defaultDayId(); ui.pickedToday = today(); ui.again = null; }
   const t = today(); const wd = parseYmd(t).getDay();
   const d = ui.dayId ? day(ui.dayId) : null;
-  const s = currentSession();
+  // already done earlier this week: show that workout instead of a blank copy for today
+  const prev = d && ui.again !== d.id ? doneThisWeek(d.id) : null, past = prev && prev.date !== t ? prev : null;
+  const s = past ? null : currentSession();
   save();
+  const missed = missedDays();
+  const chipSub = (r) => { const x = doneThisWeek(r.id); return x ? `${I.check}${WD[parseYmd(x.date).getDay()]}` : missed.includes(r) ? 'To do' : r.weekday != null ? WD[r.weekday] : 'Any day'; };
 
-  const chips = state.routine.map((r) => `<button class="day-chip ${r.id === ui.dayId ? 'on' : ''}" data-day="${r.id}"><b>${esc(r.name)}</b><small>${r.weekday != null ? WD[r.weekday] : 'Any day'}${r.weekday === wd ? '<span class="dot"></span>' : ''}</small></button>`).join('')
+  const chips = state.routine.map((r) => `<button class="day-chip ${r.id === ui.dayId ? 'on' : ''}" data-day="${r.id}"><b>${esc(r.name)}</b><small>${chipSub(r)}${r.weekday === wd ? '<span class="dot"></span>' : ''}</small></button>`).join('')
     + `<button class="day-chip ${!ui.dayId ? 'on' : ''}" data-day=""><b>Rest</b><small>Off day</small></button>`;
 
   let body = '';
-  if (!d) {
+  if (past) {
+    const sets = past.entries.reduce((n, e) => n + workingSets(e).length, 0), mins = sessionMinutes(past), todo = missed.find((x) => x.id !== d.id);
+    body = `<div class="card summary"><span class="lcd-k">Done ${WDL[parseYmd(past.date).getDay()]}</span>
+        <div class="sum-line" style="margin:10px 0 0"><div class="sum-big">${lcd(String(sets).padStart(2, '0'))}<span class="of">sets</span></div><div class="sum-side">${mins == null ? '' : fmtMins(mins)}<span>${fmtInt(sessionVolume(past))} lb</span></div></div>
+        <button class="go-btn" data-past="${past.id}">See or edit it${I.right}</button></div>
+      ${todo ? `<button class="btn" data-day="${todo.id}" style="margin-bottom:10px">Do ${esc(todo.name)} today</button>` : ''}
+      <button class="btn secondary" data-again="${d.id}">Do ${esc(d.name)} again today</button>`;
+  } else if (!d && missed.length) {
+    const m = missed[0];
+    body = `<div class="card rest-hero"><h2>${esc(m.name)} is still to do</h2><p class="muted" style="margin:0 0 18px">It was planned for ${WDL[m.weekday]}. You can do it today instead.</p>
+      <button class="btn" data-day="${m.id}">Do ${esc(m.name)} today</button><div class="muted small" style="margin-top:12px">Or take today as your rest day.</div></div>`;
+  } else if (!d) {
     const next = nextScheduled(t);
     body = `<div class="card rest-hero"><div class="big">${I.moon}</div><h2>Rest day</h2><p class="muted" style="margin:0 0 18px">Recovery is where the growth happens. Eat your ${fmtInt(state.settings.nutrition.cal)} and hit your protein.</p>
       ${next ? `<button class="btn" data-day="${next.d.id}">Train ${esc(next.d.name)} anyway</button><div class="muted small" style="margin-top:12px">Next scheduled: <b style="color:var(--text)">${esc(next.d.name)}</b> · ${WDL[next.d.weekday]}</div>` : ''}</div>`;
@@ -288,7 +312,7 @@ function renderToday() {
 
   $('#view').innerHTML = `
     <div class="hdr"><div><div class="eyebrow">${WDL[wd]} · ${fmtDate(t)}</div><h1>${d ? esc(d.name) : 'Rest day'}</h1>
-      ${d ? (() => { const rows = sessionItems(s); const sw = rows.filter((r) => r.sub || r.added).length; return `<div class="sub">${rows.length} exercises · ${rows.reduce((a, r) => a + +r.item.sets, 0)} working sets${sw ? ` · ${sw} changed today` : ''}</div>`; })() : ''}</div></div>
+      ${d && s ? (() => { const rows = sessionItems(s); const sw = rows.filter((r) => r.sub || r.added).length; return `<div class="sub">${rows.length} exercises · ${rows.reduce((a, r) => a + +r.item.sets, 0)} working sets${sw ? ` · ${sw} changed today` : ''}</div>`; })() : ''}</div></div>
     <div class="days">${chips}</div>${body}`;
   const on = $('.day-chip.on'); on?.scrollIntoView({ inline: 'center', block: 'nearest' });
   keepAwake(!!(s && s.startedAt && !s.finishedAt));
@@ -369,6 +393,8 @@ function rerenderCard(exId) {
 // --- Today interactions (event delegation)
 $('#view').addEventListener('click', (e) => {
   if (ui.tab !== 'today') return;
+  const pastBtn = e.target.closest('[data-past]'); if (pastBtn) return openSessionDetail(pastBtn.dataset.past);
+  const again = e.target.closest('[data-again]'); if (again) { ui.again = again.dataset.again; haptic(8); return render(); }
   const dayBtn = e.target.closest('[data-day]');
   if (dayBtn) { haptic(8); ui.dayId = dayBtn.dataset.day || null; render(); return; }
   if (e.target.closest('#gofocus')) return focus.openFocus();

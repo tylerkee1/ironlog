@@ -827,3 +827,4 @@ input, textarea, select { font-size: max(16px, 1em); }
 .prx p { margin: 10px 0 0; font-size: 17px; line-height: 1.4; max-width: 30ch; }
 .prx-tap { position: absolute; left: 24px; bottom: calc(var(--safe-b) + 26px); font-size: 14px; }
 .wr-sum > button { border-radius: 18px; padding: 14px; display: flex; flex-direction: column; gap: 8px; min-height: 92px; justify-content: space-between; text-align: left; }
+.day-chip small svg { display: inline-block; width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px; stroke: #4F7A22; fill: none; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
