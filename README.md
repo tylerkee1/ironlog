@@ -19,6 +19,7 @@ Plain HTML/CSS/JS with no build step. All data lives in `localStorage` on your p
 | `js/charts.js` | Tiny SVG line chart with a tap/drag readout |
 | `js/app.js` | Screens: Workout, Progress, Food, Body, Plan, plus the sheets and the rest timer |
 | `js/focus.js` | Workout mode, full-screen rest, the PR moment and the finish story |
+| `js/grips.js` | Hand placement pictures for bar exercises |
 | `js/recap.js`, `js/icons.js` | Weekly recap and the story player; line icons |
 | `js/foods.js`, `js/nutrition.js` | Built-in foods, food log, macro goals, XP and streaks |
 | `js/online.js` | Food search and barcode lookup via [Open Food Facts](https://world.openfoodfacts.org) (free, no key) |

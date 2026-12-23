@@ -15,6 +15,7 @@ import * as sync from './sync.js';
 import * as push from './push.js';
 import * as coach from './coach.js';
 import { I } from './icons.js';
+import { gripOf, gripSVG } from './grips.js';
 import * as focus from './focus.js';
 import { openRecap, openLatestRecap, maybeAutoRecap, recapWeeks, recapData } from './recap.js';
 const recapWeeksLast7 = () => recapData(ymd(new Date()));
@@ -31,7 +32,7 @@ const LEG_MUSCLES = new Set(['quads', 'hamstrings', 'glutes', 'calves']);
 const sideWord = (e) => (LEG_MUSCLES.has(e.muscles?.[0]) ? 'leg' : 'arm');
 
 
-export const APP_VERSION = 'v23';
+export const APP_VERSION = 'v24';
 
 // ---------------------------------------------------------------- UI state
 const ui = { tab: 'today', dayId: null, progMode: 'exercises', weekOffset: 0, pickedToday: null };
@@ -730,12 +731,15 @@ function openNextTarget(exId) {
 // ================================================================= HOW-TO SHEET
 function openHowTo(exId) {
   const e = ex(exId);
-  let player = null;
+  let player = null; const g = gripOf(e);
   const yt = `https://www.youtube.com/results?search_query=${encodeURIComponent(e.name + ' proper form')}`;
   openSheet(`${sheetHead(esc(e.name), (e.muscles || []).map((m) => MUSCLES[m]).join(' · '))}
     <div class="fig"><div class="figure"></div><span class="phase">Start</span></div>
     <div class="seg" id="figseg"><button data-m="start">Start</button><button data-m="loop" class="on">▶ Animate</button><button data-m="end">End</button></div>
     <div class="fig-note">${esc(figureNote(e.illus))}</div>
+    ${g ? `<div class="section-title">Where your hands go</div><div class="fig grip">${gripSVG(g)}<span class="phase">${g.view}</span></div>
+      <div class="grip-key"><span><i></i>Your hands</span><span><i class="sh"></i>Shoulder width</span></div>
+      <div class="card grip-card"><b>${g.short}</b><p>${g.find}</p><p>${g.palms}.</p><p>${g.check}</p></div>` : ''}
     ${e.cues?.length ? `<div class="section-title">Form cues</div><ul class="cues do">${e.cues.map((c, i) => `<li><span class="b">${i + 1}</span><span>${esc(c)}</span></li>`).join('')}</ul>` : ''}
     ${e.mistakes?.length ? `<div class="section-title">Common mistakes</div><ul class="cues dont">${e.mistakes.map((c) => `<li><span class="b">✕</span><span>${esc(c)}</span></li>`).join('')}</ul>` : ''}
     <a class="yt" href="${yt}" target="_blank" rel="noopener">${I.yt} Watch form videos on YouTube</a>`,

@@ -3,6 +3,7 @@
 import { state, ymd, fmtW, fmtInt, fmtDate, fmtMins, ex, day, sessionItems, sessionMinutes, sessionVolume, workingSets, doneSets, lastEntry, suggestion, e1rm, sortedSessions, lighterWeight } from './store.js';
 import { mountFigure } from './figures.js';
 import { I } from './icons.js';
+import { gripOf, gripSVG } from './grips.js';
 import { STALL_N, isStalled } from './coach.js';
 import { playStory } from './recap.js';
 
@@ -12,7 +13,7 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.max(0, Math.floor(s % 
 const FKEY = 'kettle.focus'; // reopen where you were if iPhone closes the app mid-workout
 
 let A = {}; // actions from app.js
-let el = null, exId = null, cur = null, figure = null, figureKey = '', clockInt = 0;
+let el = null, exId = null, cur = null, figure = null, figureKey = '', clockInt = 0, showGrip = false;
 export function initFocus(actions) { A = actions; }
 export const isOpen = () => !!el;
 
@@ -89,10 +90,13 @@ function draw(dir) {
       : sug ? `<div class="fx-goal ${sug.kind}"><b>${esc(sug.headline)}</b>${differs ? `<button data-f="apply">Use ${fmtW(sug.weight)} lb</button>` : last ? `<span>Last time ${workingSets(last.entry).map((y) => `${fmtW(y.w)}×${y.r}`).join(', ')}</span>` : ''}</div>` : '';
   const note = [e.note, last?.entry.note && `Last time: ${last.entry.note}`].filter(Boolean).join(' · ');
   const stage = $('.fx-stage', el);
-  if (figureKey !== exId || !figure) { // keep the animation running while only numbers change
-    figure?.destroy(); figureKey = exId;
+  const grip = gripOf(e), key = exId + (grip && showGrip ? ':hands' : '');
+  if (figureKey !== key) { // keep the animation running while only numbers change
+    figure?.destroy(); figure = null; figureKey = key;
     stage.innerHTML = `<div class="fx-slide" style="--from:${dir * 40}px"><button class="fx-fig" data-f="howto" aria-label="How to do ${esc(e.name)}"><span></span></button><div class="fx-info"></div></div>`;
-    figure = mountFigure($('.fx-fig span', stage), e.illus);
+    if (grip) $('.fx-slide', stage).insertAdjacentHTML('afterbegin', `<div class="fx-view"><button data-f="motion" class="${showGrip ? '' : 'on'}">Motion</button><button data-f="hands" class="${showGrip ? 'on' : ''}">Hands</button></div>`);
+    if (grip && showGrip) { $('.fx-fig span', stage).innerHTML = gripSVG(grip); $('.fx-fig', stage).insertAdjacentHTML('afterend', `<p class="fx-hands"><b>${grip.short}.</b> ${grip.palms}.</p>`); }
+    else figure = mountFigure($('.fx-fig span', stage), e.illus);
   }
   $('.fx-info', stage).innerHTML = `<h2>${esc(e.name)}</h2><div class="fx-meta">${item.sets} × ${item.repMin}–${item.repMax}${side}${row.sub ? ' · swapped in' : row.added ? ' · added today' : ''}</div>${goal}${note ? `<button class="fx-note" data-f="note">${I.edit}<span>${esc(note)}</span></button>` : ''}
     <div class="fx-sets">${sets.map((y, i) => `<button data-set="${i}" class="${y.done ? 'done' : ''} ${y.pr && y.done ? 'pr' : ''} ${i === cur ? 'on' : ''}" aria-label="${setName(entry, i)}">${y.done ? `${fmtW(y.w)}×${y.r}` : y.warmup ? 'W' : sets.slice(0, i + 1).filter((z) => !z.warmup).length}</button>`).join('')}<button data-f="add" class="add" aria-label="Add a set">+</button></div>`;
@@ -148,6 +152,7 @@ function wire() {
       case 'howto': return A.howTo(exId);
       case 'note': return A.notes(exId);
       case 'rest': return openRest();
+      case 'motion': case 'hands': showGrip = b.dataset.f === 'hands'; A.haptic(6); return draw(0);
       case 'apply': A.apply(exId); return draw(0);
       case 'light': A.light(exId); return draw(0);
       case 'add': A.addSet(exId); cur = null; return draw(0);
