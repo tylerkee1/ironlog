@@ -22,6 +22,22 @@ export function seedState() {
 const PATCHES = [
   // Dec 18 was trained on Friday: file it under Friday's Lower B instead of Lower A.
   { id: 'dec18-lowerA-to-lowerB', run: (s) => relabelSession(s, '2026-12-18', 'lowerA', 'lowerB') },
+  // Dec 23: Seated Leg Curl takes over from the Romanian deadlift in Lower A. Only for the log this was asked for:
+  // anyone else using the app keeps their plan.
+  { id: 'dec23-lowerA-rdl-to-leg-curl', run: (s) => {
+    const mine = s.sessions.some((x) => x.date === '2026-12-21' && x.dayId === 'upperA' && x.entries.some((e) => e.sets.some((y) => y.done)));
+    const items = s.routine.find((d) => d.id === 'lowerA')?.items, it = items?.find((x) => x.exId === 'rdl');
+    if (!mine || !it || items.some((x) => x.exId === 'seated-leg-curl')) return;
+    Object.assign(it, { exId: 'seated-leg-curl', sets: 3, repMin: 10, repMax: 15 });
+    for (const x of s.sessions) if (x.dayId === 'lowerA' && x.date >= '2026-12-23') {
+      const did = (e) => e.sets.some((y) => y.done);
+      x.entries = x.entries.filter((e) => e.exId !== 'rdl' || did(e));
+      for (const e of x.entries) {
+        if (e.exId === 'seated-leg-curl') { delete e.sub; delete e.plan; delete e.added; }
+        else if (e.exId === 'rdl') { e.added = true; e.plan = { sets: 3, repMin: 8, repMax: 10 }; } // already did some: keep it as an extra
+      }
+    }
+  } },
 ];
 function applyPatches(s) {
   s.appliedPatches ||= [];

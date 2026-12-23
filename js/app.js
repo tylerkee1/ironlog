@@ -32,7 +32,7 @@ const LEG_MUSCLES = new Set(['quads', 'hamstrings', 'glutes', 'calves']);
 const sideWord = (e) => (LEG_MUSCLES.has(e.muscles?.[0]) ? 'leg' : 'arm');
 
 
-export const APP_VERSION = 'v24';
+export const APP_VERSION = 'v25';
 
 // ---------------------------------------------------------------- UI state
 const ui = { tab: 'today', dayId: null, progMode: 'exercises', weekOffset: 0, pickedToday: null };

@@ -1,6 +1,6 @@
 // Service worker: every file is stored on the phone and opened from there, so launches don't wait for the network.
 // Bump VERSION when you deploy: phones download the new set in the background, then switch to it all at once.
-const VERSION = 'kettle-v24';
+const VERSION = 'kettle-v25';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/store.js', './js/data.js', './js/figures.js', './js/charts.js', './js/foods.js', './js/nutrition.js', './js/online.js', './js/scanner.js', './js/sync.js', './js/recap.js', './js/push.js', './js/coach.js', './js/icons.js', './js/focus.js', './js/grips.js', './fonts/saira-var.woff2',
